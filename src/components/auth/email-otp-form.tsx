@@ -95,13 +95,14 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
         placeholder="you@example.com"
         value={email}
         onChange={(event) => setEmail(event.target.value)}
+        disabled={otpSent || loading}
       />
       <button
         className="btn btn-secondary"
         style={{ width: "100%", marginTop: 8 }}
         type="button"
         onClick={sendOtp}
-        disabled={loading || !email.trim()}
+        disabled={otpSent || loading || !email.trim()}
       >
         {loading ? <span className="spinner" aria-hidden /> : null}
         {loading ? "Sending..." : "Verify"}

@@ -3,6 +3,7 @@ import { saveProfile } from "@/actions/profile";
 import { getAuthContext } from "@/lib/auth/session";
 import { getProfileOptionSets } from "@/lib/db/repositories/options-repo";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { MultiSelectDropdown } from "@/components/form/multi-select-dropdown";
 
 export default async function CompleteProfilePage() {
   const { user, profile } = await getAuthContext();
@@ -55,50 +56,26 @@ export default async function CompleteProfilePage() {
             placeholder="e.g. Java, Node.js, Kafka"
           />
           <label htmlFor="preferredRoles">Preferred Roles</label>
-          <select
-            id="preferredRoles"
-            className="select"
+          <MultiSelectDropdown
             name="preferredRoles"
-            defaultValue={profile?.preferred_roles ?? []}
-            multiple
-            size={6}
-          >
-            {optionSets.roles.map((role) => (
-              <option key={role.key} value={role.label}>
-                {role.label}
-              </option>
-            ))}
-          </select>
+            placeholder="Select preferred roles"
+            options={optionSets.roles}
+            defaultValues={profile?.preferred_roles ?? []}
+          />
           <label htmlFor="preferredWorkModes">Work Mode Preference</label>
-          <select
-            id="preferredWorkModes"
-            className="select"
+          <MultiSelectDropdown
             name="preferredWorkModes"
-            defaultValue={profile?.preferred_work_modes ?? []}
-            multiple
-            size={3}
-          >
-            {optionSets.workModes.map((mode) => (
-              <option key={mode.key} value={mode.label}>
-                {mode.label}
-              </option>
-            ))}
-          </select>
+            placeholder="Select work modes"
+            options={optionSets.workModes}
+            defaultValues={profile?.preferred_work_modes ?? []}
+          />
           <label htmlFor="preferredLocations">Preferred Locations (Major Indian Cities)</label>
-          <select
-            id="preferredLocations"
-            className="select"
+          <MultiSelectDropdown
             name="preferredLocations"
-            defaultValue={profile?.preferred_locations ?? []}
-            multiple
-            size={8}
-          >
-            {optionSets.locations.map((location) => (
-              <option key={location.key} value={location.label}>
-                {location.label}
-              </option>
-            ))}
-          </select>
+            placeholder="Select preferred locations"
+            options={optionSets.locations}
+            defaultValues={profile?.preferred_locations ?? []}
+          />
           <SubmitButton className="btn btn-primary" pendingLabel="Saving...">
             Save and Continue
           </SubmitButton>

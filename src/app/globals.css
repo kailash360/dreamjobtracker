@@ -220,6 +220,40 @@ a {
   transition: width 0.2s ease;
 }
 
+.multi-select {
+  position: relative;
+}
+
+.multi-select-trigger {
+  text-align: left;
+  color: var(--text);
+}
+
+.multi-select-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow: auto;
+  z-index: 20;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+}
+
+.multi-select-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  padding: 6px 4px;
+}
+
 .spinner {
   width: 14px;
   height: 14px;

@@ -1,5 +1,6 @@
 import { getAuthContext } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { ensurePublicUser } from "@/lib/db/repositories/user-repo";
 
 export async function GET() {
   const { user } = await getAuthContext();
@@ -7,6 +8,7 @@ export async function GET() {
     return Response.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
   const supabase = await createSupabaseServerClient();
+  await ensurePublicUser({ id: user.id, email: user.email ?? null });
   const { data: profile, error } = await supabase
     .from("profiles")
     .select("*")

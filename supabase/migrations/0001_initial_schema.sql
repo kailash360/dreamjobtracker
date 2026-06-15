@@ -1,3 +1,4 @@
+create extension if not exists pgcrypto;
 create extension if not exists vector;
 
 create table if not exists users (
@@ -10,7 +11,6 @@ create table if not exists profiles (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references users(id),
   full_name text,
-  current_role text,
   years_of_experience integer,
   preferred_roles text[],
   preferred_locations text[],
@@ -18,6 +18,8 @@ create table if not exists profiles (
   resume_json jsonb,
   created_at timestamptz default now()
 );
+
+alter table profiles add column if not exists "current_role" text;
 
 create table if not exists plans (
   id uuid primary key default gen_random_uuid(),

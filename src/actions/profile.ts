@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { ensurePublicUser } from "@/lib/db/repositories/user-repo";
 
 export async function saveResumeMetadata(
   userId: string,
@@ -42,6 +43,7 @@ export async function saveProfile(formData: FormData) {
   const years = Number(formData.get("yearsOfExperience") ?? 0);
 
   const supabase = await createSupabaseServerClient();
+  await ensurePublicUser({ id: user.id, email: user.email ?? null });
   const { error } = await supabase
     .from("profiles")
     .upsert(

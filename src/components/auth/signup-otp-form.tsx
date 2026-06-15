@@ -80,6 +80,7 @@ export function SignupOtpForm() {
         placeholder="Full name"
         value={fullName}
         onChange={(event) => setFullName(event.target.value)}
+        disabled={otpSent || loading}
       />
       <input
         className="input"
@@ -88,12 +89,13 @@ export function SignupOtpForm() {
         placeholder="you@example.com"
         value={email}
         onChange={(event) => setEmail(event.target.value)}
+        disabled={otpSent || loading}
       />
       <button
         className="btn btn-primary"
         type="button"
         onClick={sendOtp}
-        disabled={loading || !email.trim()}
+        disabled={otpSent || loading || !email.trim()}
       >
         {loading ? <span className="spinner" aria-hidden /> : null}
         {loading ? "Sending..." : "Sign Up"}
