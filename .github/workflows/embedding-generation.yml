@@ -17,4 +17,4 @@ jobs:
         with:
           node-version: "20"
       - run: npm ci
-      - run: echo "Under Development: wire embedding generation script"
+      - run: 'echo "Under Development: wire embedding generation script"'
