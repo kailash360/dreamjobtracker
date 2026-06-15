@@ -8,6 +8,14 @@ on:
 jobs:
   ingest:
     runs-on: ubuntu-latest
+    concurrency:
+      group: job-ingestion
+      cancel-in-progress: false
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL || secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_SERVICE_KEY }}
+      INGEST_MAX_COMPANIES: ${{ vars.INGEST_MAX_COMPANIES }}
+      INGEST_LOOKBACK_MINUTES: "60"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -15,15 +23,21 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Validate ingestion env
+        run: |
+          if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ]; then
+            echo "Missing NEXT_PUBLIC_SUPABASE_URL (set as repo secret/variable)." >&2
+            exit 1
+          fi
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Missing SUPABASE_SERVICE_ROLE_KEY (set as repo secret)." >&2
+            exit 1
+          fi
+
       - name: Run ingestion
         run: npm run ingest:jobs
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          INGEST_MAX_COMPANIES: ${{ vars.INGEST_MAX_COMPANIES }}
-          INGEST_LOOKBACK_MINUTES: "60"
