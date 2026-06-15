@@ -19,11 +19,23 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
   const [allCompanies] = useState<CompanyRow[]>(initialAllCompanies);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<CompanyRow[]>([]);
+  const [trackedSearchQuery, setTrackedSearchQuery] = useState("");
+  const [allSearchQuery, setAllSearchQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const trackedIds = useMemo(() => new Set(trackedCompanies.map((company) => company.id)), [trackedCompanies]);
+  const filteredTrackedCompanies = useMemo(() => {
+    const query = trackedSearchQuery.trim().toLowerCase();
+    if (!query) return trackedCompanies;
+    return trackedCompanies.filter((company) => company.name.toLowerCase().includes(query));
+  }, [trackedCompanies, trackedSearchQuery]);
+  const filteredAllCompanies = useMemo(() => {
+    const query = allSearchQuery.trim().toLowerCase();
+    if (!query) return allCompanies;
+    return allCompanies.filter((company) => company.name.toLowerCase().includes(query));
+  }, [allCompanies, allSearchQuery]);
 
   async function handleSearch() {
     setError(null);
@@ -157,9 +169,20 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
           <p className="muted" style={{ marginTop: 10 }}>
             Companies you are currently subscribed to.
           </p>
+          <input
+            className="input"
+            placeholder="Search subscribed companies"
+            value={trackedSearchQuery}
+            onChange={(event) => setTrackedSearchQuery(event.target.value)}
+            style={{ marginTop: 10 }}
+          />
           {trackedCompanies.length === 0 ? (
             <p className="muted" style={{ marginTop: 10 }}>
               No subscriptions yet. Search above and subscribe to get updates.
+            </p>
+          ) : filteredTrackedCompanies.length === 0 ? (
+            <p className="muted" style={{ marginTop: 10 }}>
+              No subscribed companies match your search.
             </p>
           ) : (
             <div className="table-wrap">
@@ -173,7 +196,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
                   </tr>
                 </thead>
                 <tbody>
-                  {trackedCompanies.map((company) => (
+                  {filteredTrackedCompanies.map((company) => (
                     <tr key={`tracked-${company.id}`}>
                       <td>{company.name}</td>
                       <td>{company.ats_provider}</td>
@@ -207,6 +230,13 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
           <p className="muted" style={{ marginTop: 10 }}>
             Browse all companies in the database and subscribe quickly.
           </p>
+          <input
+            className="input"
+            placeholder="Search all companies"
+            value={allSearchQuery}
+            onChange={(event) => setAllSearchQuery(event.target.value)}
+            style={{ marginTop: 10, marginBottom: 10 }}
+          />
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -224,8 +254,14 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
                       No companies available in database.
                     </td>
                   </tr>
+                ) : filteredAllCompanies.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="muted">
+                      No companies match your search.
+                    </td>
+                  </tr>
                 ) : (
-                  allCompanies.map((company) => {
+                  filteredAllCompanies.map((company) => {
                     const isTracked = trackedIds.has(company.id);
                     const isActive = company.is_active;
                     return (

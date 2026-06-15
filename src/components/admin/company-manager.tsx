@@ -102,33 +102,33 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
         onChange={(event) => setSearch(event.target.value)}
         style={{ marginBottom: 12, maxWidth: 420 }}
       />
-      <div className="table-wrap">
-        <table className="table">
+      <div className="table-wrap" style={{ maxHeight: 600, overflow: "auto", border: "1px solid var(--border)", borderRadius: 12 }}>
+        <table className="table" style={{ paddingLeft: 8 }}>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Provider</th>
-              <th>Type</th>
-              <th>Sync (m)</th>
-              <th>Career URL</th>
-              <th>Status</th>
-              <th>Actions</th>
+              <th style={{ paddingLeft: 14, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>Name</th>
+              <th style={{ paddingLeft: 14, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>Provider</th>
+              <th style={{ paddingLeft: 14, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>Type</th>
+              <th style={{ paddingLeft: 14, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>Sync (m)</th>
+              <th style={{ paddingLeft: 14, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>Career URL</th>
+              <th style={{ paddingLeft: 14, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>Status</th>
+              <th style={{ paddingLeft: 14, position: "sticky", top: 0, background: "var(--surface)", zIndex: 1 }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {filteredCompanies.length === 0 ? (
               <tr>
-                <td colSpan={5} className="muted">
+                <td colSpan={7} className="muted">
                   No companies match your search.
                 </td>
               </tr>
             ) : (
               filteredCompanies.map((company) => (
                 <tr key={company.id}>
-                  <td>{company.name}</td>
-                  <td>{company.ats_provider}</td>
-                <td>{company.provider_type ?? company.ats_provider}</td>
-                <td>{company.sync_interval_minutes ?? 15}</td>
+                  <td style={{ paddingLeft: 14 }}>{company.name}</td>
+                  <td style={{ paddingLeft: 14 }}>{company.ats_provider}</td>
+                <td style={{ paddingLeft: 14 }}>{company.provider_type ?? company.ats_provider}</td>
+                <td style={{ paddingLeft: 14 }}>{company.sync_interval_minutes ?? 15}</td>
                   <td>
                     <a href={company.career_url} target="_blank" rel="noreferrer">
                       {company.career_url}
