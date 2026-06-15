@@ -511,20 +511,9 @@ async function main() {
 
   const allCompanies = companies ?? [];
   const runStatsByCompany = [];
+  const activeCompanies = allCompanies.filter((company) => Boolean(company.is_active));
 
-  const activeCompanies = allCompanies.filter((company) => {
-    if (!company.is_active) {
-      runStatsByCompany.push({
-        company: company.name,
-        provider: getProviderType(company),
-        status: "skipped_inactive",
-        scanned: 0,
-        recent: 0,
-        written: 0,
-        new: 0,
-      });
-      return false;
-    }
+  const dueCompanies = activeCompanies.filter((company) => {
     const providerType = getProviderType(company);
     if (!SUPPORTED_PROVIDERS.has(providerType)) {
       runStatsByCompany.push({
@@ -557,15 +546,31 @@ async function main() {
     }
     return isDue;
   });
+
+  for (const company of allCompanies) {
+    if (!company.is_active) {
+      runStatsByCompany.push({
+        company: company.name,
+        provider: getProviderType(company),
+        status: "skipped_inactive",
+        scanned: 0,
+        recent: 0,
+        written: 0,
+        new: 0,
+      });
+    }
+  }
   let totalUpserted = 0;
   let totalNewJobs = 0;
   const notificationStats = { totalEmailsSent: 0, totalEmailFailures: 0 };
   const failures = [];
 
-  console.log(`Found ${activeCompanies.length} active companies to ingest`);
+  const notDueCount = runStatsByCompany.filter((stat) => stat.status === "skipped_not_due").length;
+  console.log(`Found ${activeCompanies.length} active companies`);
+  console.log(`Due for ingestion now: ${dueCompanies.length} (skipped_not_due=${notDueCount})`);
   console.log(`Filtering jobs posted in last ${lookbackMinutes} minutes`);
 
-  for (const company of activeCompanies) {
+  for (const company of dueCompanies) {
     const providerType = getProviderType(company);
     let connectorRunId = null;
     let providerSyncLogId = null;
