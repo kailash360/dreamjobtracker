@@ -11,6 +11,13 @@ export function getRuntimeConfig() {
   ]);
   const hasOpenAI = hasRequiredIntegrationEnv([envKeys.openaiApiKey]);
   const hasResend = hasRequiredIntegrationEnv([envKeys.resendApiKey]);
+  const hasSmtp = hasRequiredIntegrationEnv([
+    envKeys.smtpHost,
+    envKeys.smtpPort,
+    envKeys.smtpUser,
+    envKeys.smtpPass,
+    envKeys.smtpFrom,
+  ]);
 
   return {
     appUrl: getOptionalEnv(envKeys.appUrl) ?? "http://localhost:3000",
@@ -20,6 +27,7 @@ export function getRuntimeConfig() {
       serviceDb: hasServiceDb,
       openai: hasOpenAI,
       resend: hasResend,
+      smtp: hasSmtp,
     },
     fallbackMode: !hasServiceDb,
   };

@@ -46,7 +46,7 @@ export async function notifyUserForMatch(input: {
       applyLink: input.applyLink,
     });
 
-    const status = delivery.status === "failed" ? "failed" : "sent";
+    const status = delivery.status === "mocked" ? "pending" : "sent";
     const updated = await updateNotificationStatus(notification.id, status, {
       providerMessageId: delivery.id,
       errorMessage: null,
@@ -97,7 +97,7 @@ export async function sendManualNotification(input: {
       explanation: input.explanation,
       applyLink: input.applyLink,
     });
-    const status = delivery.status === "failed" ? "failed" : "sent";
+    const status = delivery.status === "mocked" ? "pending" : "sent";
     await updateNotificationStatus(notification.id, status, {
       providerMessageId: delivery.id,
     });

@@ -1,9 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const resendKey = process.env.RESEND_API_KEY;
+const smtpHost = process.env.SMTP_HOST;
+const smtpPort = Number(process.env.SMTP_PORT ?? "587");
+const smtpUser = process.env.SMTP_USER;
+const smtpPass = process.env.SMTP_PASS;
+const smtpFrom = process.env.SMTP_FROM;
 
 if (!supabaseUrl || !serviceKey) {
   console.log("Skipping notification dispatch: Supabase env missing.");
@@ -14,7 +18,15 @@ const supabase = createClient(supabaseUrl, serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-const resend = resendKey ? new Resend(resendKey) : null;
+const transporter =
+  smtpHost && smtpUser && smtpPass && smtpFrom
+    ? nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+      })
+    : null;
 
 const { data: pending, error } = await supabase
   .from("notifications")
@@ -59,10 +71,10 @@ for (const notification of pending) {
       continue;
     }
 
-    if (resend) {
-      const emailResult = await resend.emails.send({
-        from: "DreamJobTracker <noreply@dreamjobtracker.app>",
-        to: [user.email],
+    if (transporter) {
+      const emailResult = await transporter.sendMail({
+        from: smtpFrom,
+        to: user.email,
         subject: `New Match: ${job.title}`,
         text: `Role: ${job.title}
 Match Score: ${match?.score ?? "N/A"}
@@ -73,10 +85,10 @@ Apply: ${job.apply_url}`,
       await supabase
         .from("notifications")
         .update({
-          status: emailResult.error ? "failed" : "sent",
-          sent_at: emailResult.error ? null : new Date().toISOString(),
-          provider_message_id: emailResult.data?.id ?? null,
-          error_message: emailResult.error?.message ?? null,
+          status: "sent",
+          sent_at: new Date().toISOString(),
+          provider_message_id: emailResult.messageId ?? null,
+          error_message: null,
         })
         .eq("id", notification.id);
     } else {

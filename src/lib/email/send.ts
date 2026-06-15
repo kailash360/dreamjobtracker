@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 import { getRuntimeConfig } from "@/lib/runtime/config";
 
 export interface JobNotificationPayload {
@@ -12,14 +12,24 @@ export interface JobNotificationPayload {
 
 export async function sendJobNotification(payload: JobNotificationPayload) {
   const runtime = getRuntimeConfig();
-  if (!runtime.integrations.resend) {
+  if (!runtime.integrations.smtp) {
     return { id: `mock-${Date.now()}`, status: "mocked" as const };
   }
 
-  const resend = new Resend(process.env.RESEND_API_KEY);
-  const result = await resend.emails.send({
-    from: "DreamJobTracker <noreply@dreamjobtracker.app>",
-    to: [payload.to],
+  const port = Number(process.env.SMTP_PORT ?? "587");
+  const transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port,
+    secure: port === 465,
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+    },
+  });
+
+  const result = await transporter.sendMail({
+    from: process.env.SMTP_FROM,
+    to: payload.to,
     subject: `New Match: ${payload.company} - ${payload.role}`,
     text: `Company: ${payload.company}
 Role: ${payload.role}
@@ -28,5 +38,5 @@ Explanation: ${payload.explanation}
 Apply: ${payload.applyLink}`,
   });
 
-  return { id: result.data?.id ?? null, status: result.error ? "failed" : "sent" };
+  return { id: result.messageId ?? null, status: "sent" as const };
 }
