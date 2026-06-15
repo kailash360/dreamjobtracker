@@ -503,22 +503,59 @@ async function main() {
   const { data: companies, error: companyError } = await db
     .from("companies")
     .select("id,name,career_url,ats_provider,provider_type,provider_config,sync_interval_minutes,last_sync_at,is_active")
-    .eq("is_active", true)
     .limit(maxCompanies);
 
   if (companyError) {
     throw companyError;
   }
 
-  const activeCompanies = (companies ?? []).filter((company) => {
+  const allCompanies = companies ?? [];
+  const runStatsByCompany = [];
+
+  const activeCompanies = allCompanies.filter((company) => {
+    if (!company.is_active) {
+      runStatsByCompany.push({
+        company: company.name,
+        provider: getProviderType(company),
+        status: "skipped_inactive",
+        scanned: 0,
+        recent: 0,
+        written: 0,
+        new: 0,
+      });
+      return false;
+    }
     const providerType = getProviderType(company);
-    if (!SUPPORTED_PROVIDERS.has(providerType)) return false;
+    if (!SUPPORTED_PROVIDERS.has(providerType)) {
+      runStatsByCompany.push({
+        company: company.name,
+        provider: providerType,
+        status: "skipped_unsupported_provider",
+        scanned: 0,
+        recent: 0,
+        written: 0,
+        new: 0,
+      });
+      return false;
+    }
     const syncIntervalMinutes = Number(company.sync_interval_minutes ?? DEFAULT_SYNC_INTERVAL_MINUTES);
     const intervalMs = Math.max(syncIntervalMinutes, 1) * 60 * 1000;
     if (!company.last_sync_at) return true;
     const lastSyncMs = Date.parse(company.last_sync_at);
     if (Number.isNaN(lastSyncMs)) return true;
-    return Date.now() - lastSyncMs >= intervalMs;
+    const isDue = Date.now() - lastSyncMs >= intervalMs;
+    if (!isDue) {
+      runStatsByCompany.push({
+        company: company.name,
+        provider: providerType,
+        status: "skipped_not_due",
+        scanned: 0,
+        recent: 0,
+        written: 0,
+        new: 0,
+      });
+    }
+    return isDue;
   });
   let totalUpserted = 0;
   let totalNewJobs = 0;
@@ -632,6 +669,15 @@ async function main() {
 
       totalUpserted += companyUpserted;
       totalNewJobs += companyNewJobs;
+      runStatsByCompany.push({
+        company: company.name,
+        provider: providerType,
+        status: "processed",
+        scanned: jobs.length,
+        recent: recentJobs.length,
+        written: companyUpserted,
+        new: companyNewJobs,
+      });
       if (connectorRunId) {
         await db
           .from("connector_runs")
@@ -663,6 +709,16 @@ async function main() {
     } catch (error) {
       const message = stringifyError(error);
       failures.push({ company: company.name, provider: providerType, message });
+      runStatsByCompany.push({
+        company: company.name,
+        provider: providerType,
+        status: "failed",
+        scanned: 0,
+        recent: 0,
+        written: 0,
+        new: 0,
+        error: message,
+      });
       if (connectorRunId) {
         await db.from("connector_errors").insert({
           connector_run_id: connectorRunId,
@@ -703,6 +759,15 @@ async function main() {
   console.log(
     `Ingestion finished. Total written jobs: ${totalUpserted}. Total new jobs detected: ${totalNewJobs}. Emails sent: ${notificationStats.totalEmailsSent}. Email failures: ${notificationStats.totalEmailFailures}`,
   );
+  if (runStatsByCompany.length > 0) {
+    console.log("Per-company stats:");
+    for (const stat of runStatsByCompany) {
+      const suffix = stat.error ? ` error=${stat.error}` : "";
+      console.log(
+        `- ${stat.company} [${stat.provider}] status=${stat.status} scanned=${stat.scanned} recent=${stat.recent} written=${stat.written} new=${stat.new}${suffix}`,
+      );
+    }
+  }
   if (failures.length > 0) {
     console.log("Failures:");
     for (const failure of failures) {
