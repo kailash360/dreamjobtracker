@@ -1,13 +1,20 @@
-import { EmbeddingModel, ExecutionProvider, FlagEmbedding } from "fastembed";
 import { FASTEMBED_DIMENSION, type EmbeddingService } from "./EmbeddingService";
 
-let modelPromise: Promise<FlagEmbedding> | null = null;
+type FastEmbedModule = typeof import("fastembed");
+type FlagEmbeddingInstance = Awaited<ReturnType<FastEmbedModule["FlagEmbedding"]["init"]>>;
+
+let modelPromise: Promise<FlagEmbeddingInstance> | null = null;
+
+async function loadFastEmbed() {
+  return import("fastembed");
+}
 
 async function getModel() {
   if (!modelPromise) {
-    modelPromise = FlagEmbedding.init({
-      model: EmbeddingModel.BGESmallENV15,
-      executionProviders: [ExecutionProvider.CPU],
+    const fastembed = await loadFastEmbed();
+    modelPromise = fastembed.FlagEmbedding.init({
+      model: fastembed.EmbeddingModel.BGESmallENV15,
+      executionProviders: [fastembed.ExecutionProvider.CPU],
       maxLength: 512,
     });
   }
