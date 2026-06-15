@@ -1,0 +1,75 @@
+import { getAuthContext } from "@/lib/auth/session";
+import { AppShell } from "@/components/layout/app-shell";
+import { getAdminMetrics, listFeatureFlags } from "@/lib/db/repositories/admin-repo";
+import Link from "next/link";
+
+export default async function AdminPage() {
+  const { user, isAdmin: admin } = await getAuthContext();
+  const metrics = admin ? await getAdminMetrics() : { users: 0, jobs: 0, notifications: 0, companies: 0 };
+  const flags = admin ? await listFeatureFlags() : [];
+
+  return (
+    <AppShell
+      title="Admin Dashboard"
+      subtitle="Operational control center for users, companies, connectors, and plans."
+      userEmail={user?.email}
+      isAdmin={admin}
+    >
+      <section className="grid grid-4">
+        <article className="card">
+          <p className="muted">Users</p>
+          <h3>{metrics.users}</h3>
+        </article>
+        <article className="card">
+          <p className="muted">Jobs</p>
+          <h3>{metrics.jobs}</h3>
+        </article>
+        <article className="card">
+          <p className="muted">Notifications</p>
+          <h3>{metrics.notifications}</h3>
+        </article>
+        <article className="card">
+          <p className="muted">Companies</p>
+          <h3>{metrics.companies}</h3>
+        </article>
+      </section>
+
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Connector Health</h3>
+        <div className="grid grid-3">
+          <article className="card">
+            <h3>Greenhouse</h3>
+            <p>
+              <span className="badge badge-green">Healthy</span>
+            </p>
+            <p className="muted">Last Sync: 15m ago</p>
+          </article>
+          <article className="card">
+            <h3>Lever</h3>
+            <p>
+              <span className="badge badge-green">Healthy</span>
+            </p>
+            <p className="muted">Last Sync: 11m ago</p>
+          </article>
+          <article className="card">
+            <h3>Ashby</h3>
+            <p>
+              <span className="badge badge-red">Failed</span>
+            </p>
+            <p className="muted">Error Count: 4</p>
+          </article>
+        </div>
+      </section>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Feature Flags</h3>
+        <p className="muted">{flags.length} flags configured.</p>
+        <Link href="/admin/feature-flags">Open Feature Flags</Link>
+      </section>
+      <p style={{ marginTop: 12 }}>
+        <span className="badge badge-dev">
+          Under Development: user/company management tables, plan CRUD, and advanced charts
+        </span>
+      </p>
+    </AppShell>
+  );
+}

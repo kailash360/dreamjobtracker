@@ -1,0 +1,261 @@
+import type { JobMatchRow, JobRow, NotificationRow, SavedJobRow } from "@/types/db";
+import { getDbClient } from "@/lib/db/client";
+
+const mockJobs: JobRow[] = [];
+const mockMatches: JobMatchRow[] = [];
+const mockNotifications: NotificationRow[] = [];
+const mockSavedJobs: SavedJobRow[] = [];
+
+export interface JobFilters {
+  company?: string | null;
+  location?: string | null;
+  score?: number | null;
+  search?: string | null;
+  limit?: number;
+  offset?: number;
+}
+
+export async function listJobs(filters: JobFilters = {}): Promise<JobRow[]> {
+  const db = getDbClient();
+  if (!db) {
+    return mockJobs
+      .filter((job) => (filters.company ? job.company_id === filters.company : true))
+      .filter((job) => (filters.location ? (job.location ?? "").includes(filters.location) : true))
+      .slice(filters.offset ?? 0, (filters.offset ?? 0) + (filters.limit ?? 20));
+  }
+
+  let query = db.from("jobs").select("*").order("posted_at", { ascending: false });
+  if (filters.company) query = query.eq("company_id", filters.company);
+  if (filters.location) query = query.ilike("location", `%${filters.location}%`);
+  if (filters.search) query = query.or(`title.ilike.%${filters.search}%,description.ilike.%${filters.search}%`);
+  if (filters.limit) query = query.limit(filters.limit);
+  if (filters.offset) query = query.range(filters.offset, filters.offset + (filters.limit ?? 20) - 1);
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data ?? []) as JobRow[];
+}
+
+export async function upsertJob(job: Partial<JobRow> & { company_id: string; title: string; apply_url: string }) {
+  const db = getDbClient();
+  const payload = {
+    ...job,
+    updated_at: new Date().toISOString(),
+  };
+  if (!db) {
+    const row: JobRow = {
+      id: job.id ?? crypto.randomUUID(),
+      company_id: job.company_id,
+      title: job.title,
+      location: job.location ?? null,
+      description: job.description ?? null,
+      apply_url: job.apply_url,
+      posted_at: job.posted_at ?? new Date().toISOString(),
+      raw_json: job.raw_json ?? null,
+      normalized_json: job.normalized_json ?? null,
+      external_job_id: job.external_job_id ?? null,
+      source_provider: job.source_provider ?? null,
+      status: job.status ?? "active",
+      normalization_status: job.normalization_status ?? "pending",
+      normalized_at: job.normalized_at ?? null,
+      embedding_status: job.embedding_status ?? "pending",
+      model_version: job.model_version ?? null,
+      updated_at: new Date().toISOString(),
+    };
+    mockJobs.push(row);
+    return row;
+  }
+  const { data, error } = await db
+    .from("jobs")
+    .upsert(payload, { onConflict: "company_id,source_provider,external_job_id" })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as JobRow;
+}
+
+export async function upsertMatch(match: Omit<JobMatchRow, "id" | "created_at" | "updated_at">) {
+  const db = getDbClient();
+  if (!db) {
+    const row: JobMatchRow = {
+      ...match,
+      id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    mockMatches.push(row);
+    return row;
+  }
+  const { data, error } = await db
+    .from("job_matches")
+    .upsert({ ...match, updated_at: new Date().toISOString() }, { onConflict: "user_id,job_id" })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as JobMatchRow;
+}
+
+export async function listUserMatches(userId: string, minScore?: number) {
+  const db = getDbClient();
+  if (!db) {
+    return mockMatches
+      .filter((row) => row.user_id === userId)
+      .filter((row) => (minScore ? row.score >= minScore : true))
+      .sort((a, b) => b.score - a.score);
+  }
+
+  let query = db.from("job_matches").select("*, jobs(*)").eq("user_id", userId).order("score", { ascending: false });
+  if (minScore) query = query.gte("score", minScore);
+  const { data, error } = await query;
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function listNotifications(userId: string): Promise<NotificationRow[]> {
+  const db = getDbClient();
+  if (!db) {
+    return mockNotifications.filter((row) => row.user_id === userId);
+  }
+  const { data, error } = await db
+    .from("notifications")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as NotificationRow[];
+}
+
+export async function createNotification(notification: Partial<NotificationRow> & { user_id: string; job_id: string }) {
+  const db = getDbClient();
+  const payload = {
+    status: "pending",
+    ...notification,
+  };
+  if (!db) {
+    const row: NotificationRow = {
+      id: crypto.randomUUID(),
+      user_id: notification.user_id,
+      job_id: notification.job_id,
+      status: (notification.status as NotificationRow["status"]) ?? "pending",
+      sent_at: notification.sent_at ?? null,
+      dedup_key: notification.dedup_key ?? null,
+      error_message: notification.error_message ?? null,
+      provider_message_id: notification.provider_message_id ?? null,
+      created_at: new Date().toISOString(),
+    };
+    mockNotifications.push(row);
+    return row;
+  }
+  const { data, error } = await db
+    .from("notifications")
+    .insert(payload)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as NotificationRow;
+}
+
+export async function findNotificationByDedupKey(dedupKey: string) {
+  const db = getDbClient();
+  if (!db) {
+    return mockNotifications.find((row) => row.dedup_key === dedupKey) ?? null;
+  }
+
+  const { data, error } = await db
+    .from("notifications")
+    .select("*")
+    .eq("dedup_key", dedupKey)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as NotificationRow | null) ?? null;
+}
+
+export async function updateNotificationStatus(
+  notificationId: string,
+  status: NotificationRow["status"],
+  options?: { providerMessageId?: string | null; errorMessage?: string | null },
+) {
+  const db = getDbClient();
+  const sentAt = status === "sent" ? new Date().toISOString() : null;
+  if (!db) {
+    const row = mockNotifications.find((item) => item.id === notificationId);
+    if (!row) return null;
+    row.status = status;
+    row.sent_at = sentAt;
+    row.provider_message_id = options?.providerMessageId ?? row.provider_message_id;
+    row.error_message = options?.errorMessage ?? row.error_message;
+    return row;
+  }
+
+  const { data, error } = await db
+    .from("notifications")
+    .update({
+      status,
+      sent_at: sentAt,
+      provider_message_id: options?.providerMessageId ?? null,
+      error_message: options?.errorMessage ?? null,
+    })
+    .eq("id", notificationId)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as NotificationRow;
+}
+
+export async function listPendingNotifications() {
+  const db = getDbClient();
+  if (!db) {
+    return mockNotifications.filter((row) => row.status === "pending");
+  }
+
+  const { data, error } = await db
+    .from("notifications")
+    .select("*")
+    .eq("status", "pending")
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as NotificationRow[];
+}
+
+export async function saveJob(userId: string, jobId: string, status: SavedJobRow["status"] = "saved") {
+  const db = getDbClient();
+  if (!db) {
+    const existing = mockSavedJobs.find((row) => row.user_id === userId && row.job_id === jobId);
+    if (existing) {
+      existing.status = status;
+      existing.updated_at = new Date().toISOString();
+      return existing;
+    }
+    const created: SavedJobRow = {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      job_id: jobId,
+      status,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    mockSavedJobs.push(created);
+    return created;
+  }
+  const { data, error } = await db
+    .from("saved_jobs")
+    .upsert({ user_id: userId, job_id: jobId, status }, { onConflict: "user_id,job_id" })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as SavedJobRow;
+}
+
+export async function listSavedJobs(userId: string) {
+  const db = getDbClient();
+  if (!db) {
+    return mockSavedJobs.filter((row) => row.user_id === userId);
+  }
+
+  const { data, error } = await db
+    .from("saved_jobs")
+    .select("*, jobs(*)")
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}

@@ -1,0 +1,43 @@
+import { getAuthContext } from "@/lib/auth/session";
+import { getDbClient } from "@/lib/db/client";
+import { generateEmbedding } from "@/lib/ai/openai-service";
+
+export async function POST(request: Request) {
+  const { isAdmin } = await getAuthContext();
+  if (!isAdmin) {
+    return Response.json({ success: false, error: "Forbidden" }, { status: 403 });
+  }
+
+  const payload = (await request.json()) as {
+    target?: "profile" | "job";
+    id?: string;
+    text?: string;
+  };
+
+  if (!payload.target || !payload.id || !payload.text) {
+    return Response.json({ success: false, error: "target, id, and text are required" }, { status: 400 });
+  }
+
+  const embedding = await generateEmbedding(payload.text);
+  const db = getDbClient();
+
+  if (db) {
+    if (payload.target === "profile") {
+      await db.from("profile_embeddings").upsert({
+        user_id: payload.id,
+        embedding,
+        model: "text-embedding-3-small",
+        generated_at: new Date().toISOString(),
+      });
+    } else {
+      await db.from("job_embeddings").upsert({
+        job_id: payload.id,
+        embedding,
+        model: "text-embedding-3-small",
+        generated_at: new Date().toISOString(),
+      });
+    }
+  }
+
+  return Response.json({ success: true });
+}

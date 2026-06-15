@@ -1,0 +1,86 @@
+export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
+
+export interface ProfileRow {
+  id: string;
+  user_id: string;
+  full_name: string | null;
+  current_role: string | null;
+  years_of_experience: number | null;
+  preferred_roles: string[];
+  preferred_locations: string[];
+  resume_url: string | null;
+  resume_json: Json | null;
+  skills: string[];
+  role: "user" | "admin";
+  resume_text: string | null;
+  resume_parse_status: "pending" | "processing" | "completed" | "failed";
+  resume_parse_retries: number;
+  last_resume_parsed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CompanyRow {
+  id: string;
+  name: string;
+  ats_provider: string;
+  career_url: string;
+  is_active: boolean;
+}
+
+export interface JobRow {
+  id: string;
+  company_id: string;
+  title: string;
+  location: string | null;
+  description: string | null;
+  apply_url: string;
+  posted_at: string | null;
+  raw_json: Json | null;
+  normalized_json: Json | null;
+  external_job_id: string | null;
+  source_provider: string | null;
+  status: string;
+  normalization_status: string;
+  normalized_at: string | null;
+  embedding_status: string;
+  model_version: string | null;
+  updated_at: string;
+}
+
+export interface JobMatchRow {
+  id: string;
+  user_id: string;
+  job_id: string;
+  score: number;
+  role_match: number;
+  skill_match: number;
+  experience_match: number;
+  location_match: number;
+  embedding_similarity: number;
+  reasons: Json;
+  explanation: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationRow {
+  id: string;
+  user_id: string;
+  job_id: string;
+  status: "pending" | "sent" | "failed" | "read";
+  sent_at: string | null;
+  dedup_key: string | null;
+  error_message: string | null;
+  provider_message_id: string | null;
+  created_at: string;
+}
+
+export interface SavedJobRow {
+  id: string;
+  user_id: string;
+  job_id: string;
+  status: "saved" | "applied" | "interviewing" | "offer" | "rejected";
+  created_at: string;
+  updated_at: string;
+}

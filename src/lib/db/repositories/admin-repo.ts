@@ -1,0 +1,107 @@
+import { getDbClient } from "@/lib/db/client";
+
+type FeatureFlagRecord = {
+  id: string;
+  key: string;
+  description: string | null;
+  enabled: boolean;
+};
+
+const mockFlags = new Map<string, FeatureFlagRecord>([
+  [
+    "ai_matching",
+    { id: "f1", key: "ai_matching", description: "Enable AI matching", enabled: true },
+  ],
+  [
+    "resume_upload",
+    { id: "f2", key: "resume_upload", description: "Enable resume uploads", enabled: true },
+  ],
+]);
+
+export async function getAdminMetrics() {
+  const db = getDbClient();
+  if (!db) {
+    return {
+      users: 100,
+      jobs: 1200,
+      notifications: 540,
+      companies: 42,
+    };
+  }
+
+  const [{ count: users }, { count: jobs }, { count: notifications }, { count: companies }] =
+    await Promise.all([
+      db.from("users").select("*", { count: "exact", head: true }),
+      db.from("jobs").select("*", { count: "exact", head: true }),
+      db.from("notifications").select("*", { count: "exact", head: true }),
+      db.from("companies").select("*", { count: "exact", head: true }),
+    ]);
+
+  return {
+    users: users ?? 0,
+    jobs: jobs ?? 0,
+    notifications: notifications ?? 0,
+    companies: companies ?? 0,
+  };
+}
+
+export async function listFeatureFlags() {
+  const db = getDbClient();
+  if (!db) {
+    return Array.from(mockFlags.values());
+  }
+  const { data, error } = await db.from("feature_flags").select("*").order("key");
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function setFeatureFlag(
+  key: string,
+  enabled: boolean,
+  actorUserId: string | null,
+) {
+  const db = getDbClient();
+  if (!db) {
+    const existing = mockFlags.get(key);
+    if (existing) {
+      existing.enabled = enabled;
+      return existing;
+    }
+    const created = { id: crypto.randomUUID(), key, description: null, enabled };
+    mockFlags.set(key, created);
+    return created;
+  }
+
+  const { data, error } = await db
+    .from("feature_flags")
+    .upsert({ key, enabled, updated_at: new Date().toISOString() }, { onConflict: "key" })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  await db.from("feature_flag_audit").insert({
+    feature_flag_id: data.id,
+    actor_user_id: actorUserId,
+    previous_enabled: !enabled,
+    next_enabled: enabled,
+  });
+  return data;
+}
+
+export async function writeAuditLog(
+  action: string,
+  entityType: string,
+  entityId: string | null,
+  actorUserId: string | null,
+  metadata: Record<string, unknown> = {},
+) {
+  const db = getDbClient();
+  if (!db) return;
+  await db.from("audit_logs").insert({
+    action,
+    entity_type: entityType,
+    entity_id: entityId,
+    actor_user_id: actorUserId,
+    metadata,
+  });
+}
