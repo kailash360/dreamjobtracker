@@ -1,10 +1,14 @@
 import { AppShell } from "@/components/layout/app-shell";
+import { JobPostedMeta } from "@/components/jobs/job-posted-meta";
 import { getAuthContext } from "@/lib/auth/session";
+import { listCompanies } from "@/lib/db/repositories/company-repo";
 import { listJobs } from "@/lib/db/repositories/job-repo";
 
 export default async function JobsPage() {
   const { user, isAdmin: admin } = await getAuthContext();
   const jobs = await listJobs({ limit: 12 });
+  const companies = await listCompanies(200);
+  const companyById = new Map(companies.map((company) => [company.id, company.name]));
 
   return (
     <AppShell
@@ -53,7 +57,10 @@ export default async function JobsPage() {
           jobs.map((job) => (
             <article className="card" key={job.id}>
               <h3>{job.title}</h3>
-              <p className="muted">{job.location ?? "Remote"} • {job.posted_at ? new Date(job.posted_at).toLocaleDateString() : "Recently"}</p>
+              <p className="muted" style={{ marginTop: -6 }}>
+                {companyById.get(job.company_id) ?? "Unknown Company"}
+              </p>
+              <JobPostedMeta location={job.location} postedAt={job.posted_at} />
               <p>
                 <span className="badge badge-yellow">Match pending</span>
               </p>
