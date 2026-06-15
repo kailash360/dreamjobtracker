@@ -45,6 +45,14 @@ function getEnv(name) {
   return value;
 }
 
+function parsePositiveIntEnv(name, fallback) {
+  const raw = process.env[name];
+  if (raw == null || raw.trim() === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.floor(parsed);
+}
+
 function safeText(value, fallback = "") {
   return typeof value === "string" ? value.trim() : fallback;
 }
@@ -487,8 +495,8 @@ async function main() {
 
   const supabaseUrl = getEnv("NEXT_PUBLIC_SUPABASE_URL");
   const serviceRoleKey = getEnv("SUPABASE_SERVICE_ROLE_KEY");
-  const maxCompanies = Number(process.env.INGEST_MAX_COMPANIES ?? "100");
-  const lookbackMinutes = Number(process.env.INGEST_LOOKBACK_MINUTES ?? "60");
+  const maxCompanies = parsePositiveIntEnv("INGEST_MAX_COMPANIES", 100);
+  const lookbackMinutes = parsePositiveIntEnv("INGEST_LOOKBACK_MINUTES", 60);
   const lookbackStartMs = Date.now() - lookbackMinutes * 60 * 1000;
   const smtpHost = process.env.SMTP_HOST ?? null;
   const smtpPort = Number(process.env.SMTP_PORT ?? "587");
