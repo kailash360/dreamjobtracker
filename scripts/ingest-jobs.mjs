@@ -782,11 +782,10 @@ async function main() {
     }
   }
   if (failures.length > 0) {
-    console.log("Failures:");
+    console.log("Company-level failures (non-fatal):");
     for (const failure of failures) {
       console.log(`- ${failure.company} (${failure.provider}): ${failure.message}`);
     }
-    process.exitCode = 1;
   }
 }
 
