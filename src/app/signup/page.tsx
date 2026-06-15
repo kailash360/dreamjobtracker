@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { signUpWithEmail } from "@/actions/auth";
+import { SignupOtpForm } from "@/components/auth/signup-otp-form";
 
 type SignupPageProps = {
   searchParams: Promise<{
@@ -20,14 +20,7 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
         {params.error ? <p className="badge badge-red">{params.error}</p> : null}
         {params.success ? <p className="badge badge-green">{params.success}</p> : null}
 
-        <form action={signUpWithEmail} style={{ display: "grid", gap: 8, marginTop: 12 }}>
-          <input className="input" type="text" name="fullName" placeholder="Full name" />
-          <input className="input" type="email" name="email" placeholder="you@example.com" required />
-          <input type="hidden" name="next" value="/complete-profile" />
-          <button className="btn btn-primary" type="submit">
-            Continue with Email
-          </button>
-        </form>
+        <SignupOtpForm />
         <p className="muted" style={{ marginTop: 10 }}>
           Already have an account? <Link href="/login">Log in</Link>
         </p>

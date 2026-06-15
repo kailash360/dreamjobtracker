@@ -191,6 +191,15 @@ type RouteHandlerConfig<Route extends AppRouteHandlerRoutes = AppRouteHandlerRou
   type __Unused = __Check
 }
 
+// Validate ../../src/app/api/auth/email-exists/route.ts
+{
+  type __IsExpected<Specific extends RouteHandlerConfig<"/api/auth/email-exists">> = Specific
+  const handler = {} as typeof import("../../src/app/api/auth/email-exists/route.js")
+  type __Check = __IsExpected<typeof handler>
+  // @ts-ignore
+  type __Unused = __Check
+}
+
 // Validate ../../src/app/api/company/follow/route.ts
 {
   type __IsExpected<Specific extends RouteHandlerConfig<"/api/company/follow">> = Specific
