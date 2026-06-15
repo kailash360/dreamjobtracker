@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/layout/app-shell";
 import { getAuthContext } from "@/lib/auth/session";
+import { ResumeUploader } from "@/components/profile/resume-uploader";
 
 export default async function ProfilePage() {
   const { user, profile, isAdmin: admin } = await getAuthContext();
@@ -28,16 +29,16 @@ export default async function ProfilePage() {
         </article>
       </section>
       <section className="card" style={{ marginTop: 16 }}>
+        <h3>Work Mode Preference</h3>
+        <p className="muted">{profile?.preferred_work_modes?.join(", ") || "No work mode selected yet."}</p>
+      </section>
+      <section className="card" style={{ marginTop: 16 }}>
         <h3>Resume</h3>
-        <p className="muted">Upload your resume to improve matching.</p>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn btn-primary" type="button">
-            Upload Resume
-          </button>
-          <button className="btn btn-secondary" type="button">
-            Replace Resume
-          </button>
-        </div>
+        <p className="muted">PDF only. Uploaded to object storage and processed automatically.</p>
+        <ResumeUploader
+          initialResumeUrl={profile?.resume_url ?? null}
+          initialLastUploadedAt={profile?.last_resume_parsed_at ?? null}
+        />
       </section>
     </AppShell>
   );

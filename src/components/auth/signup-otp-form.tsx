@@ -95,6 +95,7 @@ export function SignupOtpForm() {
         onClick={sendOtp}
         disabled={loading || !email.trim()}
       >
+        {loading ? <span className="spinner" aria-hidden /> : null}
         {loading ? "Sending..." : "Sign Up"}
       </button>
 
@@ -115,6 +116,7 @@ export function SignupOtpForm() {
             onClick={verifyOtp}
             disabled={loading || otp.trim().length < 8}
           >
+            {loading ? <span className="spinner" aria-hidden /> : null}
             {loading ? "Verifying..." : "Submit"}
           </button>
         </>

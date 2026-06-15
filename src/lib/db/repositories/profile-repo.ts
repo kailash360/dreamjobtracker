@@ -27,6 +27,7 @@ export async function upsertProfile(
     years_of_experience: profile.years_of_experience ?? null,
     preferred_roles: profile.preferred_roles ?? [],
     preferred_locations: profile.preferred_locations ?? [],
+    preferred_work_modes: profile.preferred_work_modes ?? [],
     resume_url: profile.resume_url ?? null,
     resume_json: profile.resume_json ?? null,
     skills: profile.skills ?? [],

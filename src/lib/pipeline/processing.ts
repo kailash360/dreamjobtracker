@@ -5,7 +5,7 @@ import { upsertProfile } from "@/lib/db/repositories/profile-repo";
 import { upsertJob } from "@/lib/db/repositories/job-repo";
 import type { Json } from "@/types/db";
 
-export async function processResumeUpload(userId: string, file: File) {
+export async function processResumeUpload(userId: string, file: File, resumeUrl?: string) {
   const text = await extractTextFromFile(file);
   const parsed = await parseResume(text);
   const embedding = await generateEmbedding(text);
@@ -16,6 +16,7 @@ export async function processResumeUpload(userId: string, file: File) {
     years_of_experience: parsed.years_of_experience ?? null,
     preferred_locations: parsed.locations ?? [],
     skills: parsed.skills ?? [],
+    resume_url: resumeUrl ?? null,
     resume_text: text,
     resume_json: parsed,
     resume_parse_status: "completed",

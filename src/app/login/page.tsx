@@ -1,6 +1,7 @@
 import { signInWithGoogle } from "@/actions/auth";
 import Link from "next/link";
 import { EmailOtpForm } from "@/components/auth/email-otp-form";
+import { SubmitButton } from "@/components/ui/submit-button";
 
 type LoginPageProps = {
   searchParams: Promise<{
@@ -27,9 +28,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
         <form action={signInWithGoogle} style={{ marginTop: 16 }}>
           <input type="hidden" name="next" value={next} />
-          <button className="btn btn-primary" style={{ width: "100%" }} type="submit">
+          <SubmitButton className="btn btn-primary" style={{ width: "100%" }} pendingLabel="Redirecting...">
             Continue with Google
-          </button>
+          </SubmitButton>
         </form>
 
         <EmailOtpForm next={next} initialEmail={email} />

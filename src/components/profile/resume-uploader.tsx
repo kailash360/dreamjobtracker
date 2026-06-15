@@ -1,0 +1,143 @@
+"use client";
+
+import { useRef, useState } from "react";
+
+type ResumeUploaderProps = {
+  initialResumeUrl?: string | null;
+  initialLastUploadedAt?: string | null;
+};
+
+export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt = null }: ResumeUploaderProps) {
+  const [resumeUrl, setResumeUrl] = useState<string | null>(initialResumeUrl);
+  const [lastUploadedAt, setLastUploadedAt] = useState<string | null>(initialLastUploadedAt);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function openFileDialog() {
+    fileInputRef.current?.click();
+  }
+
+  function uploadFile(file: File) {
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setError("Only PDF files are supported.");
+      return;
+    }
+
+    setError(null);
+    setIsUploading(true);
+    setProgress(0);
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/resume/upload");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        setProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      setIsUploading(false);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const response = JSON.parse(xhr.responseText) as {
+          success?: boolean;
+          resumeUrl?: string | null;
+          error?: string;
+        };
+        if (!response.success) {
+          setError(response.error ?? "Upload failed");
+          return;
+        }
+        setProgress(100);
+        if (response.resumeUrl) {
+          setResumeUrl(response.resumeUrl);
+          setLastUploadedAt(new Date().toISOString());
+        }
+      } else {
+        setError("Upload failed. Please try again.");
+      }
+    };
+    xhr.onerror = () => {
+      setIsUploading(false);
+      setError("Upload failed. Please try again.");
+    };
+    xhr.send(formData);
+  }
+
+  return (
+    <div className="grid">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        style={{ display: "none" }}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) {
+            uploadFile(file);
+          }
+          event.currentTarget.value = "";
+        }}
+      />
+      <div
+        role="button"
+        tabIndex={0}
+        className={`card ${isDragging ? "dropzone-active" : "dropzone"}`}
+        onClick={openFileDialog}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openFileDialog();
+          }
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setIsDragging(false);
+          const file = event.dataTransfer.files?.[0];
+          if (file) {
+            uploadFile(file);
+          }
+        }}
+        style={{ cursor: "pointer" }}
+      >
+        <h3 style={{ marginTop: 0 }}>Drag & drop your PDF resume</h3>
+        <p className="muted">Upload starts automatically as soon as a PDF is dropped.</p>
+      </div>
+
+      {isUploading ? (
+        <div className="card">
+          <p className="muted" style={{ marginTop: 0 }}>Uploading...</p>
+          <div className="progress-track">
+            <div className="progress-fill" style={{ width: `${progress}%` }} />
+          </div>
+          <p className="muted" style={{ marginBottom: 0 }}>{progress}%</p>
+        </div>
+      ) : null}
+
+      {error ? <p className="badge badge-red">{error}</p> : null}
+
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn btn-primary" type="button" onClick={openFileDialog}>
+          {resumeUrl ? "Replace Resume" : "Upload Resume"}
+        </button>
+        {resumeUrl ? (
+          <a className="btn btn-secondary" href={resumeUrl} target="_blank" rel="noreferrer">
+            Open Resume
+          </a>
+        ) : null}
+      </div>
+      <p className="muted" style={{ margin: 0 }}>
+        Last uploaded at: {lastUploadedAt ? new Date(lastUploadedAt).toLocaleString() : "Not uploaded yet"}
+      </p>
+    </div>
+  );
+}

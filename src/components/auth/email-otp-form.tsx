@@ -103,6 +103,7 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
         onClick={sendOtp}
         disabled={loading || !email.trim()}
       >
+        {loading ? <span className="spinner" aria-hidden /> : null}
         {loading ? "Sending..." : "Verify"}
       </button>
 
@@ -124,6 +125,7 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
             onClick={verifyOtp}
             disabled={loading || otp.trim().length < 8}
           >
+            {loading ? <span className="spinner" aria-hidden /> : null}
             {loading ? "Verifying..." : "Submit"}
           </button>
         </div>

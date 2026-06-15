@@ -1,4 +1,5 @@
 import { requestPasswordReset, updatePassword } from "@/actions/auth";
+import { SubmitButton } from "@/components/ui/submit-button";
 
 type ForgotPasswordProps = {
   searchParams: Promise<{
@@ -21,16 +22,16 @@ export default async function ForgotPasswordPage({ searchParams }: ForgotPasswor
 
         <form action={requestPasswordReset} style={{ display: "grid", gap: 8, marginTop: 12 }}>
           <input className="input" type="email" name="email" placeholder="you@example.com" required />
-          <button className="btn btn-primary" type="submit">
+          <SubmitButton className="btn btn-primary" pendingLabel="Sending...">
             Send Reset Link
-          </button>
+          </SubmitButton>
         </form>
 
         <form action={updatePassword} style={{ display: "grid", gap: 8, marginTop: 16 }}>
           <input className="input" type="password" name="password" placeholder="New password (min 8 chars)" />
-          <button className="btn btn-secondary" type="submit">
+          <SubmitButton className="btn btn-secondary" pendingLabel="Updating...">
             Update Password
-          </button>
+          </SubmitButton>
         </form>
       </section>
     </main>

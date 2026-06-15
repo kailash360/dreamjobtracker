@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { signOut } from "@/actions/auth";
 import { Navigation } from "./navigation";
+import { SubmitButton } from "@/components/ui/submit-button";
 
 type AppShellProps = {
   title: string;
@@ -23,9 +24,9 @@ export function AppShell({ title, subtitle, userEmail, isAdmin, children }: AppS
             {userEmail ?? "Signed in"}
           </p>
           <form action={signOut} style={{ marginTop: 12 }}>
-            <button className="btn btn-secondary" type="submit">
+            <SubmitButton className="btn btn-secondary" pendingLabel="Logging out...">
               Logout
-            </button>
+            </SubmitButton>
           </form>
         </div>
       </aside>

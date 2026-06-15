@@ -8,6 +8,7 @@ export interface ProfileRow {
   years_of_experience: number | null;
   preferred_roles: string[];
   preferred_locations: string[];
+  preferred_work_modes: string[];
   resume_url: string | null;
   resume_json: Json | null;
   skills: string[];

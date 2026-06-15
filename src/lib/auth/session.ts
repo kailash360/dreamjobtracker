@@ -1,5 +1,4 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { getProfileByUserId } from "@/lib/db/repositories/profile-repo";
 
 export async function getCurrentUser() {
   const supabase = await createSupabaseServerClient();
@@ -10,9 +9,26 @@ export async function getCurrentUser() {
   return user;
 }
 
-export async function isAdminUser(userId: string | undefined, email: string | undefined): Promise<boolean> {
-  if (userId) {
-    const profile = await getProfileByUserId(userId);
+export async function getCurrentProfile(userId: string | undefined) {
+  if (!userId) {
+    return null;
+  }
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase.from("profiles").select("*").eq("user_id", userId).maybeSingle();
+  return data;
+}
+
+export async function isAdminUser(
+  userId: string | undefined,
+  email: string | undefined,
+  profileRole?: string | null,
+): Promise<boolean> {
+  if (profileRole === "admin") {
+    return true;
+  }
+
+  if (userId && !profileRole) {
+    const profile = await getCurrentProfile(userId);
     if (profile?.role === "admin") {
       return true;
     }
@@ -32,8 +48,8 @@ export async function isAdminUser(userId: string | undefined, email: string | un
 
 export async function getAuthContext() {
   const user = await getCurrentUser();
-  const profile = user ? await getProfileByUserId(user.id) : null;
-  const isAdmin = await isAdminUser(user?.id, user?.email);
+  const profile = user ? await getCurrentProfile(user.id) : null;
+  const isAdmin = await isAdminUser(user?.id, user?.email, profile?.role ?? null);
 
   return {
     user,

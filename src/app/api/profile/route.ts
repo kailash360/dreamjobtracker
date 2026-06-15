@@ -1,12 +1,20 @@
 import { getAuthContext } from "@/lib/auth/session";
-import { getProfileByUserId, upsertProfile } from "@/lib/db/repositories/profile-repo";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function GET() {
   const { user } = await getAuthContext();
   if (!user) {
     return Response.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
-  const profile = await getProfileByUserId(user.id);
+  const supabase = await createSupabaseServerClient();
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (error) {
+    return Response.json({ success: false, error: error.message }, { status: 500 });
+  }
   return Response.json({ success: true, profile });
 }
 
@@ -21,19 +29,32 @@ export async function POST(request: Request) {
     currentRole?: string;
     yearsOfExperience?: number;
     preferredRoles?: string[];
+    preferredWorkModes?: string[];
     preferredLocations?: string[];
     skills?: string[];
   };
 
-  const profile = await upsertProfile({
-    user_id: user.id,
-    full_name: payload.fullName ?? null,
-    current_role: payload.currentRole ?? null,
-    years_of_experience: payload.yearsOfExperience ?? null,
-    preferred_roles: payload.preferredRoles ?? [],
-    preferred_locations: payload.preferredLocations ?? [],
-    skills: payload.skills ?? [],
-  });
+  const supabase = await createSupabaseServerClient();
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .upsert(
+      {
+        user_id: user.id,
+        full_name: payload.fullName ?? null,
+        current_role: payload.currentRole ?? null,
+        years_of_experience: payload.yearsOfExperience ?? null,
+        preferred_roles: payload.preferredRoles ?? [],
+        preferred_work_modes: payload.preferredWorkModes ?? [],
+        preferred_locations: payload.preferredLocations ?? [],
+        skills: payload.skills ?? [],
+      },
+      { onConflict: "user_id" },
+    )
+    .select("*")
+    .single();
+  if (error) {
+    return Response.json({ success: false, error: error.message }, { status: 500 });
+  }
 
   return Response.json({ success: true, profile });
 }
