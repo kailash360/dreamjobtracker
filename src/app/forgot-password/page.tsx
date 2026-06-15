@@ -1,4 +1,5 @@
-import { requestPasswordReset, updatePassword } from "@/actions/auth";
+import { requestPasswordReset } from "@/actions/auth";
+import { PasswordRecoveryForm } from "@/components/auth/password-recovery-form";
 import { SubmitButton } from "@/components/ui/submit-button";
 
 type ForgotPasswordProps = {
@@ -27,12 +28,7 @@ export default async function ForgotPasswordPage({ searchParams }: ForgotPasswor
           </SubmitButton>
         </form>
 
-        <form action={updatePassword} style={{ display: "grid", gap: 8, marginTop: 16 }}>
-          <input className="input" type="password" name="password" placeholder="New password (min 8 chars)" />
-          <SubmitButton className="btn btn-secondary" pendingLabel="Updating...">
-            Update Password
-          </SubmitButton>
-        </form>
+        <PasswordRecoveryForm />
       </section>
     </main>
   );

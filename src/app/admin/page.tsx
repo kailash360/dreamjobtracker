@@ -1,12 +1,21 @@
 import { getAuthContext } from "@/lib/auth/session";
 import { AppShell } from "@/components/layout/app-shell";
 import { getAdminMetrics, listFeatureFlags } from "@/lib/db/repositories/admin-repo";
+import { listCompanies } from "@/lib/db/repositories/company-repo";
+import { createCompanyFromAdmin } from "@/actions/admin";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 
 export default async function AdminPage() {
   const { user, isAdmin: admin } = await getAuthContext();
-  const metrics = admin ? await getAdminMetrics() : { users: 0, jobs: 0, notifications: 0, companies: 0 };
-  const flags = admin ? await listFeatureFlags() : [];
+  if (!admin) {
+    redirect("/login?next=/admin&error=Admin access requires email and password login.");
+  }
+
+  const metrics = await getAdminMetrics();
+  const flags = await listFeatureFlags();
+  const companies = await listCompanies(20);
 
   return (
     <AppShell
@@ -60,6 +69,75 @@ export default async function AdminPage() {
           </article>
         </div>
       </section>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Add Company</h3>
+        <p className="muted">Add a company source for job ingestion.</p>
+        <form action={createCompanyFromAdmin} style={{ display: "grid", gap: 8, maxWidth: 520 }}>
+          <label htmlFor="companyName">Company Name</label>
+          <input id="companyName" className="input" name="name" type="text" required placeholder="e.g. Precisely" />
+          <label htmlFor="companyCareerUrl">Career Site URL</label>
+          <input
+            id="companyCareerUrl"
+            className="input"
+            name="careerUrl"
+            type="url"
+            required
+            placeholder="https://boards.greenhouse.io/company"
+          />
+          <label htmlFor="companyAtsProvider">ATS Provider</label>
+          <select id="companyAtsProvider" className="select" name="atsProvider" defaultValue="greenhouse">
+            <option value="greenhouse">Greenhouse</option>
+            <option value="lever">Lever</option>
+            <option value="ashby">Ashby</option>
+            <option value="workday">Workday</option>
+          </select>
+          <SubmitButton pendingLabel="Adding company...">Add Company</SubmitButton>
+        </form>
+      </section>
+
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Companies</h3>
+        <p className="muted">Showing latest configured companies.</p>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Provider</th>
+                <th>Career URL</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {companies.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="muted">
+                    No companies added yet.
+                  </td>
+                </tr>
+              ) : (
+                companies.map((company) => (
+                  <tr key={company.id}>
+                    <td>{company.name}</td>
+                    <td>{company.ats_provider}</td>
+                    <td>
+                      <a href={company.career_url} target="_blank" rel="noreferrer">
+                        {company.career_url}
+                      </a>
+                    </td>
+                    <td>
+                      <span className={`badge ${company.is_active ? "badge-green" : "badge-red"}`}>
+                        {company.is_active ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section className="card" style={{ marginTop: 16 }}>
         <h3>Feature Flags</h3>
         <p className="muted">{flags.length} flags configured.</p>

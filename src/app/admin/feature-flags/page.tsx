@@ -1,10 +1,14 @@
 import { AppShell } from "@/components/layout/app-shell";
 import { getAuthContext } from "@/lib/auth/session";
 import { listFeatureFlags } from "@/lib/db/repositories/admin-repo";
+import { redirect } from "next/navigation";
 
 export default async function FeatureFlagsPage() {
   const { user, isAdmin } = await getAuthContext();
-  const flags = isAdmin ? await listFeatureFlags() : [];
+  if (!isAdmin) {
+    redirect("/login?next=/admin/feature-flags&error=Admin access requires email and password login.");
+  }
+  const flags = await listFeatureFlags();
 
   return (
     <AppShell

@@ -42,24 +42,30 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
     };
     xhr.onload = () => {
       setIsUploading(false);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        const response = JSON.parse(xhr.responseText) as {
+      let response: { success?: boolean; resumeUrl?: string | null; error?: string; warning?: string } = {};
+      try {
+        response = JSON.parse(xhr.responseText) as {
           success?: boolean;
           resumeUrl?: string | null;
           error?: string;
+          warning?: string;
         };
-        if (!response.success) {
-          setError(response.error ?? "Upload failed");
-          return;
-        }
+      } catch {
+        response = {};
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300 && response.success) {
         setProgress(100);
         if (response.resumeUrl) {
           setResumeUrl(response.resumeUrl);
           setLastUploadedAt(new Date().toISOString());
         }
-      } else {
-        setError("Upload failed. Please try again.");
+        if (response.warning) {
+          setError(`Uploaded with warning: ${response.warning}`);
+        }
+        return;
       }
+      setError(response.error ?? "Upload failed. Please try again.");
     };
     xhr.onerror = () => {
       setIsUploading(false);

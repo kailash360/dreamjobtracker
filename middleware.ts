@@ -18,8 +18,31 @@ function isProtected(pathname: string): boolean {
   return PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
+function hasPasswordAmr(accessToken: string | undefined): boolean {
+  if (!accessToken) return false;
+  const parts = accessToken.split(".");
+  if (parts.length < 2) return false;
+
+  try {
+    const normalized = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    const payload = JSON.parse(atob(padded)) as { amr?: unknown };
+    if (!Array.isArray(payload.amr)) return false;
+    return payload.amr.some((entry) => {
+      if (typeof entry === "string") return entry.toLowerCase() === "password";
+      if (entry && typeof entry === "object") {
+        const method = (entry as { method?: unknown }).method;
+        return typeof method === "string" && method.toLowerCase() === "password";
+      }
+      return false;
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function middleware(request: NextRequest) {
-  const { response, user, supabase } = await updateSession(request);
+  const { response, user, session } = await updateSession(request);
   const { pathname } = request.nextUrl;
 
   if (!isProtected(pathname)) {
@@ -35,14 +58,13 @@ export async function middleware(request: NextRequest) {
 
   if (pathname.startsWith("/admin")) {
     const adminEmail = process.env.ADMIN_EMAIL;
-    const {
-      data: profile,
-    } = await supabase.from("profiles").select("role").eq("user_id", user.id).maybeSingle();
-    const isAdminByProfile = profile?.role === "admin";
     const isAdminByEmail = Boolean(adminEmail && user.email?.toLowerCase() === adminEmail.toLowerCase());
-    if (!isAdminByProfile && !isAdminByEmail) {
+    const hasPasswordSession = hasPasswordAmr(session?.access_token);
+    if (!isAdminByEmail || !hasPasswordSession) {
       const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/dashboard";
+      redirectUrl.pathname = "/login";
+      redirectUrl.searchParams.set("next", "/admin");
+      redirectUrl.searchParams.set("error", "Admin access requires email and password login.");
       return NextResponse.redirect(redirectUrl);
     }
   }

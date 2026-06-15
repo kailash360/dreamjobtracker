@@ -36,6 +36,28 @@ export async function signOut() {
   redirect("/login");
 }
 
+export async function signInAdminWithPassword(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const password = String(formData.get("password") ?? "");
+  const adminEmail = String(process.env.ADMIN_EMAIL ?? "").trim().toLowerCase();
+
+  if (!email || !password) {
+    redirect("/login?next=%2Fadmin&error=Email%20and%20password%20are%20required");
+  }
+
+  if (!adminEmail || email !== adminEmail) {
+    redirect("/login?next=%2Fadmin&error=Unauthorized%20admin%20email");
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) {
+    redirect(`/login?next=%2Fadmin&error=${encodeURIComponent(error.message)}`);
+  }
+
+  redirect("/admin");
+}
+
 export async function signInWithEmail(formData: FormData) {
   const emailValue = formData.get("email");
   const nextPath = formData.get("next");
@@ -131,7 +153,7 @@ export async function requestPasswordReset(formData: FormData) {
 
   const headerStore = await headers();
   const origin = headerStore.get("origin") ?? "http://localhost:3000";
-  const redirectTo = `${origin}/login`;
+  const redirectTo = `${origin}/forgot-password?mode=recovery`;
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
   if (error) {

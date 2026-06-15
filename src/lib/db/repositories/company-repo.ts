@@ -84,3 +84,46 @@ export async function unfollowCompany(userId: string, companyId: string) {
   if (error) throw error;
   return { success: true };
 }
+
+export async function createCompany(input: {
+  name: string;
+  atsProvider: string;
+  careerUrl: string;
+  isActive?: boolean;
+}) {
+  const db = getDbClient();
+  const payload: Omit<CompanyRow, "id"> = {
+    name: input.name.trim(),
+    ats_provider: input.atsProvider.trim().toLowerCase(),
+    career_url: input.careerUrl.trim(),
+    is_active: input.isActive ?? true,
+  };
+
+  if (!db) {
+    const created: CompanyRow = {
+      id: crypto.randomUUID(),
+      ...payload,
+    };
+    mockCompanies.push(created);
+    return created;
+  }
+
+  const { data, error } = await db.from("companies").insert(payload).select("*").single();
+  if (error) throw error;
+  return data as CompanyRow;
+}
+
+export async function listCompanies(limit = 25): Promise<CompanyRow[]> {
+  const db = getDbClient();
+  if (!db) {
+    return [...mockCompanies].slice(0, limit);
+  }
+
+  const { data, error } = await db
+    .from("companies")
+    .select("*")
+    .order("name", { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as CompanyRow[];
+}
