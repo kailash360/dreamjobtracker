@@ -8,6 +8,7 @@ export default async function SettingsPage() {
     <AppShell
       title="Settings"
       subtitle="Configure alert behavior and minimum match score threshold."
+      userName={user?.user_metadata?.full_name}
       userEmail={user?.email}
       isAdmin={admin}
     >

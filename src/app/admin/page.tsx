@@ -22,6 +22,7 @@ export default async function AdminPage() {
     <AppShell
       title="Admin Dashboard"
       subtitle="Operational control center for users, companies, connectors, and plans."
+      userName={user?.user_metadata?.full_name}
       userEmail={user?.email}
       isAdmin={admin}
     >

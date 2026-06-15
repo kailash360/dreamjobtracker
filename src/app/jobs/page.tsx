@@ -14,6 +14,7 @@ export default async function JobsPage() {
     <AppShell
       title="Jobs"
       subtitle="Main discovery page with fast filtering and one-click apply."
+      userName={user?.user_metadata?.full_name}
       userEmail={user?.email}
       isAdmin={admin}
     >

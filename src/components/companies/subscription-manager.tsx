@@ -5,6 +5,7 @@ import type { CompanyRow } from "@/types/db";
 
 type SubscriptionManagerProps = {
   initialTrackedCompanies: CompanyRow[];
+  initialAllCompanies: CompanyRow[];
 };
 
 type CompanySearchResponse = {
@@ -13,8 +14,9 @@ type CompanySearchResponse = {
   companies?: CompanyRow[];
 };
 
-export function SubscriptionManager({ initialTrackedCompanies }: SubscriptionManagerProps) {
+export function SubscriptionManager({ initialTrackedCompanies, initialAllCompanies }: SubscriptionManagerProps) {
   const [trackedCompanies, setTrackedCompanies] = useState<CompanyRow[]>(initialTrackedCompanies);
+  const [allCompanies] = useState<CompanyRow[]>(initialAllCompanies);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<CompanyRow[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -147,24 +149,123 @@ export function SubscriptionManager({ initialTrackedCompanies }: SubscriptionMan
         ) : null}
       </section>
 
-      <section className="grid grid-3" style={{ marginTop: 16 }}>
-        {trackedCompanies.length === 0 ? (
-          <article className="card">
-            <h3>Start subscribing to companies.</h3>
-            <p className="muted">Search for a company above and click Subscribe.</p>
-          </article>
-        ) : (
-          trackedCompanies.map((company) => (
-            <article className="card" key={company.id}>
-              <h3>{company.name}</h3>
-              <p className="muted">Provider: {company.ats_provider}</p>
-              <p className="muted">Subscription: Active</p>
-              <button className="btn btn-secondary" type="button" onClick={() => unsubscribe(company.id)} disabled={isSaving}>
-                Unsubscribe
-              </button>
-            </article>
-          ))
-        )}
+      <section className="card" style={{ marginTop: 16 }}>
+        <details open>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+            Subscribed Companies ({trackedCompanies.length})
+          </summary>
+          <p className="muted" style={{ marginTop: 10 }}>
+            Companies you are currently subscribed to.
+          </p>
+          {trackedCompanies.length === 0 ? (
+            <p className="muted" style={{ marginTop: 10 }}>
+              No subscriptions yet. Search above and subscribe to get updates.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Provider</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trackedCompanies.map((company) => (
+                    <tr key={`tracked-${company.id}`}>
+                      <td>{company.name}</td>
+                      <td>{company.ats_provider}</td>
+                      <td>
+                        <span className="badge badge-green">Subscribed</span>
+                      </td>
+                      <td>
+                        <button
+                          className="btn btn-secondary"
+                          type="button"
+                          onClick={() => unsubscribe(company.id)}
+                          disabled={isSaving}
+                        >
+                          Unsubscribe
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </details>
+      </section>
+
+      <section className="card" style={{ marginTop: 16 }}>
+        <details>
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+            All Available Companies ({allCompanies.length})
+          </summary>
+          <p className="muted" style={{ marginTop: 10 }}>
+            Browse all companies in the database and subscribe quickly.
+          </p>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Provider</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allCompanies.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="muted">
+                      No companies available in database.
+                    </td>
+                  </tr>
+                ) : (
+                  allCompanies.map((company) => {
+                    const isTracked = trackedIds.has(company.id);
+                    const isActive = company.is_active;
+                    return (
+                      <tr key={`all-${company.id}`}>
+                        <td>{company.name}</td>
+                        <td>{company.ats_provider}</td>
+                        <td>
+                          <span className={`badge ${isActive ? "badge-green" : "badge-red"}`}>
+                            {isActive ? "Active" : "Inactive"}
+                          </span>
+                        </td>
+                        <td>
+                          {isTracked ? (
+                            <button
+                              className="btn btn-secondary"
+                              type="button"
+                              onClick={() => unsubscribe(company.id)}
+                              disabled={isSaving}
+                            >
+                              Unsubscribe
+                            </button>
+                          ) : (
+                            <button
+                              className="btn btn-primary"
+                              type="button"
+                              onClick={() => subscribe(company)}
+                              disabled={isSaving || !isActive}
+                            >
+                              {isActive ? "Subscribe" : "Unavailable"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
     </>
   );

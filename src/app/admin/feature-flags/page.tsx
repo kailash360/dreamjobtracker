@@ -14,6 +14,7 @@ export default async function FeatureFlagsPage() {
     <AppShell
       title="Feature Flags"
       subtitle="Enable or disable feature access safely."
+      userName={user?.user_metadata?.full_name}
       userEmail={user?.email}
       isAdmin={isAdmin}
     >

@@ -10,6 +10,7 @@ export default async function NotificationsPage() {
     <AppShell
       title="Notifications"
       subtitle="Understand why each role matched and when alerts were sent."
+      userName={user?.user_metadata?.full_name}
       userEmail={user?.email}
       isAdmin={admin}
     >

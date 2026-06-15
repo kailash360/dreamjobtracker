@@ -10,6 +10,7 @@ export default async function SavedJobsPage() {
     <AppShell
       title="Saved Jobs"
       subtitle="Track your application pipeline from saved to offer."
+      userName={user?.user_metadata?.full_name}
       userEmail={user?.email}
       isAdmin={isAdmin}
     >

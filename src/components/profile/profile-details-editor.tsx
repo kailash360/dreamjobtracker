@@ -1,0 +1,239 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import type { ProfileRow } from "@/types/db";
+
+type Option = {
+  key: string;
+  label: string;
+};
+
+type ProfileDetailsEditorProps = {
+  initialProfile: ProfileRow | null;
+  optionSets: {
+    roles: Option[];
+    locations: Option[];
+    workModes: Option[];
+  };
+};
+
+type EditState = {
+  fullName: string;
+  currentRole: string;
+  yearsOfExperience: string;
+  skills: string;
+  preferredLocations: string[];
+  preferredWorkModes: string[];
+};
+
+function toEditState(profile: ProfileRow | null): EditState {
+  return {
+    fullName: profile?.full_name ?? "",
+    currentRole: profile?.current_role ?? "",
+    yearsOfExperience: profile?.years_of_experience != null ? String(profile.years_of_experience) : "",
+    skills: (profile?.skills ?? []).join(", "),
+    preferredLocations: profile?.preferred_locations ?? [],
+    preferredWorkModes: profile?.preferred_work_modes ?? [],
+  };
+}
+
+export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDetailsEditorProps) {
+  const [profile, setProfile] = useState<ProfileRow | null>(initialProfile);
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<EditState>(() => toEditState(initialProfile));
+
+  const skillsLabel = useMemo(() => profile?.skills?.join(", ") || "No skills added yet.", [profile?.skills]);
+  const locationsLabel = useMemo(
+    () => profile?.preferred_locations?.join(", ") || "No preferred locations yet.",
+    [profile?.preferred_locations],
+  );
+  const workModesLabel = useMemo(
+    () => profile?.preferred_work_modes?.join(", ") || "No work mode selected yet.",
+    [profile?.preferred_work_modes],
+  );
+
+  function openModal() {
+    setDraft(toEditState(profile));
+    setError(null);
+    setIsOpen(true);
+  }
+
+  function toggleSelection(field: "preferredLocations" | "preferredWorkModes", value: string) {
+    setDraft((previous) => {
+      const current = new Set(previous[field]);
+      if (current.has(value)) current.delete(value);
+      else current.add(value);
+      return { ...previous, [field]: Array.from(current) };
+    });
+  }
+
+  async function saveProfile() {
+    setError(null);
+    setIsSaving(true);
+    try {
+      const years = Number(draft.yearsOfExperience);
+      const payload = {
+        fullName: draft.fullName.trim() || null,
+        currentRole: draft.currentRole.trim() || null,
+        yearsOfExperience: Number.isFinite(years) ? years : null,
+        skills: draft.skills
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+        preferredRoles: [],
+        preferredLocations: draft.preferredLocations,
+        preferredWorkModes: draft.preferredWorkModes,
+      };
+
+      const response = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = (await response.json()) as { success?: boolean; error?: string; profile?: ProfileRow };
+      if (!response.ok || !result.success || !result.profile) {
+        setError(result.error ?? "Failed to update profile.");
+        return;
+      }
+
+      setProfile(result.profile);
+      setIsOpen(false);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Failed to update profile.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <section style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+        <button className="btn btn-secondary" type="button" onClick={openModal}>
+          Edit Details
+        </button>
+      </section>
+      <section className="grid grid-3">
+        <article className="card">
+          <h3>Basic Info</h3>
+          <p className="muted" style={{ marginTop: 12 }}>
+            {profile?.full_name ?? "Add your name"}, {profile?.current_role ?? "add current role"}
+          </p>
+        </article>
+        <article className="card">
+          <h3>Skills</h3>
+          <p className="muted">{skillsLabel}</p>
+        </article>
+        <article className="card">
+          <h3>Locations</h3>
+          <p className="muted">{locationsLabel}</p>
+        </article>
+      </section>
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>Work Mode Preference</h3>
+        <p className="muted">{workModesLabel}</p>
+      </section>
+
+      {isOpen ? (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 60,
+            padding: 16,
+          }}
+        >
+          <div className="card" style={{ width: "min(760px, 96vw)", maxHeight: "90vh", overflowY: "auto" }}>
+            <h3 style={{ marginTop: 0 }}>Edit Profile</h3>
+            <div style={{ display: "grid", gap: 8 }}>
+              <label htmlFor="profile-full-name">Full Name</label>
+              <input
+                id="profile-full-name"
+                className="input"
+                value={draft.fullName}
+                onChange={(event) => setDraft((previous) => ({ ...previous, fullName: event.target.value }))}
+              />
+
+              <label htmlFor="profile-current-role">Current Role</label>
+              <select
+                id="profile-current-role"
+                className="select"
+                value={draft.currentRole}
+                onChange={(event) => setDraft((previous) => ({ ...previous, currentRole: event.target.value }))}
+              >
+                <option value="">Select current role</option>
+                {optionSets.roles.map((role) => (
+                  <option key={role.key} value={role.label}>
+                    {role.label}
+                  </option>
+                ))}
+              </select>
+
+              <label htmlFor="profile-years">Years of Experience</label>
+              <input
+                id="profile-years"
+                className="input"
+                type="number"
+                min={0}
+                value={draft.yearsOfExperience}
+                onChange={(event) => setDraft((previous) => ({ ...previous, yearsOfExperience: event.target.value }))}
+              />
+
+              <label htmlFor="profile-skills">Skills (comma-separated)</label>
+              <input
+                id="profile-skills"
+                className="input"
+                value={draft.skills}
+                onChange={(event) => setDraft((previous) => ({ ...previous, skills: event.target.value }))}
+              />
+
+              <label>Preferred Locations</label>
+              <div className="card" style={{ display: "grid", gap: 6 }}>
+                {optionSets.locations.map((location) => (
+                  <label key={location.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={draft.preferredLocations.includes(location.label)}
+                      onChange={() => toggleSelection("preferredLocations", location.label)}
+                    />
+                    <span>{location.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <label>Preferred Work Modes</label>
+              <div className="card" style={{ display: "grid", gap: 6 }}>
+                {optionSets.workModes.map((mode) => (
+                  <label key={mode.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={draft.preferredWorkModes.includes(mode.label)}
+                      onChange={() => toggleSelection("preferredWorkModes", mode.label)}
+                    />
+                    <span>{mode.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {error ? <p className="badge badge-red">{error}</p> : null}
+
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button className="btn btn-primary" type="button" onClick={saveProfile} disabled={isSaving}>
+                {isSaving ? "Saving..." : "Save"}
+              </button>
+              <button className="btn btn-secondary" type="button" onClick={() => setIsOpen(false)} disabled={isSaving}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

@@ -20,6 +20,7 @@ export default async function DashboardPage() {
     <AppShell
       title="Dashboard"
       subtitle="Primary landing page for tracked opportunities and recent matches."
+      userName={user?.user_metadata?.full_name}
       userEmail={user?.email}
       isAdmin={admin}
     >
