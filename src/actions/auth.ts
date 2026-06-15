@@ -46,15 +46,11 @@ export async function signInWithEmail(formData: FormData) {
     redirect("/login?error=Email%20is%20required");
   }
 
-  const headerStore = await headers();
-  const origin = headerStore.get("origin") ?? "http://localhost:3000";
-  const callbackUrl = `${origin}/auth/callback?next=${encodeURIComponent(next)}`;
-
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
-      emailRedirectTo: callbackUrl,
+      shouldCreateUser: false,
     },
   });
 
@@ -62,7 +58,38 @@ export async function signInWithEmail(formData: FormData) {
     redirect(`/login?error=${encodeURIComponent(error.message)}`);
   }
 
-  redirect(`/login?next=${encodeURIComponent(next)}&success=Check%20your%20email%20for%20a%20magic%20link`);
+  redirect(
+    `/login?next=${encodeURIComponent(next)}&email=${encodeURIComponent(
+      email,
+    )}&success=Enter%20the%206-digit%20OTP%20sent%20to%20your%20email`,
+  );
+}
+
+export async function verifyEmailOtp(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim();
+  const otp = String(formData.get("otp") ?? "").trim();
+  const next = String(formData.get("next") ?? "/dashboard");
+
+  if (!email || !otp) {
+    redirect(`/login?error=Email%20and%20OTP%20are%20required&email=${encodeURIComponent(email)}&next=${encodeURIComponent(next)}`);
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.verifyOtp({
+    email,
+    token: otp,
+    type: "email",
+  });
+
+  if (error) {
+    redirect(
+      `/login?error=${encodeURIComponent(error.message)}&email=${encodeURIComponent(
+        email,
+      )}&next=${encodeURIComponent(next)}`,
+    );
+  }
+
+  redirect(next);
 }
 
 export async function signUpWithEmail(formData: FormData) {

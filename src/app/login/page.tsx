@@ -1,9 +1,10 @@
-import { signInWithEmail, signInWithGoogle } from "@/actions/auth";
+import { signInWithEmail, signInWithGoogle, verifyEmailOtp } from "@/actions/auth";
 import Link from "next/link";
 
 type LoginPageProps = {
   searchParams: Promise<{
     next?: string;
+    email?: string;
     error?: string;
     success?: string;
   }>;
@@ -12,6 +13,7 @@ type LoginPageProps = {
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
   const next = params.next ?? "/dashboard";
+  const email = params.email ?? "";
 
   return (
     <main className="login-shell">
@@ -30,10 +32,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         </form>
 
         <form action={signInWithEmail} style={{ marginTop: 12 }}>
-          <input className="input" type="email" name="email" placeholder="you@example.com" />
+          <input className="input" type="email" name="email" placeholder="you@example.com" defaultValue={email} />
           <input type="hidden" name="next" value={next} />
           <button className="btn btn-secondary" style={{ width: "100%", marginTop: 8 }} type="submit">
-            Continue with Email
+            Send OTP
+          </button>
+        </form>
+        <form action={verifyEmailOtp} style={{ marginTop: 12 }}>
+          <input className="input" type="email" name="email" placeholder="you@example.com" defaultValue={email} />
+          <input className="input" type="text" name="otp" placeholder="Enter 6-digit OTP" maxLength={6} style={{ marginTop: 8 }} />
+          <input type="hidden" name="next" value={next} />
+          <button className="btn btn-secondary" style={{ width: "100%", marginTop: 8 }} type="submit">
+            Verify OTP and Login
           </button>
         </form>
         <p className="muted" style={{ marginTop: 10 }}>
