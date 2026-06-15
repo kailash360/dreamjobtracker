@@ -89,12 +89,19 @@ export async function createCompany(input: {
   name: string;
   atsProvider: string;
   careerUrl: string;
+  providerType?: string;
+  providerConfig?: Record<string, unknown>;
+  syncIntervalMinutes?: number;
   isActive?: boolean;
 }) {
   const db = getDbClient();
   const payload: Omit<CompanyRow, "id"> = {
     name: input.name.trim(),
     ats_provider: input.atsProvider.trim().toLowerCase(),
+    provider_type: (input.providerType ?? input.atsProvider).trim().toLowerCase(),
+    provider_config: (input.providerConfig ?? { career_url: input.careerUrl.trim() }) as CompanyRow["provider_config"],
+    sync_interval_minutes: input.syncIntervalMinutes ?? 15,
+    last_sync_at: null,
     career_url: input.careerUrl.trim(),
     is_active: input.isActive ?? true,
   };
@@ -133,6 +140,9 @@ export async function updateCompany(
   input: {
     name: string;
     atsProvider: string;
+    providerType?: string;
+    providerConfig?: Record<string, unknown>;
+    syncIntervalMinutes?: number;
     careerUrl: string;
     isActive: boolean;
   },
@@ -141,6 +151,9 @@ export async function updateCompany(
   const payload = {
     name: input.name.trim(),
     ats_provider: input.atsProvider.trim().toLowerCase(),
+    provider_type: (input.providerType ?? input.atsProvider).trim().toLowerCase(),
+    provider_config: (input.providerConfig ?? { career_url: input.careerUrl.trim() }) as CompanyRow["provider_config"],
+    sync_interval_minutes: input.syncIntervalMinutes ?? 15,
     career_url: input.careerUrl.trim(),
     is_active: input.isActive,
   };

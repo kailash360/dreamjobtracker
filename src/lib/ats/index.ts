@@ -7,7 +7,7 @@ import { WorkdayConnector } from "./providers/workday";
 import { getDbClient } from "@/lib/db/client";
 import { createAndNormalizeJob } from "@/lib/pipeline/processing";
 
-const registry: Record<ATSProvider, ATSConnector> = {
+const registry: Partial<Record<ATSProvider, ATSConnector>> = {
   ashby: new AshbyConnector(),
   greenhouse: new GreenhouseConnector(),
   lever: new LeverConnector(),
@@ -15,7 +15,11 @@ const registry: Record<ATSProvider, ATSConnector> = {
 };
 
 export function getATSConnector(provider: ATSProvider): ATSConnector {
-  return registry[provider];
+  const connector = registry[provider];
+  if (!connector) {
+    throw new Error(`ATS connector not registered for provider: ${provider}`);
+  }
+  return connector;
 }
 
 export async function syncCompanyJobs(input: {

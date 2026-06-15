@@ -1,0 +1,29 @@
+import type { ATSProvider } from "@/types/domain";
+import type { CustomCompanyAdapter } from "./types";
+import { UberAdapter } from "./custom/uber/UberAdapter";
+
+type CustomAdapterFactory = (careerUrl: string) => CustomCompanyAdapter;
+
+const customAdapterRegistry: Record<string, CustomAdapterFactory> = {
+  uber: (careerUrl) => new UberAdapter(careerUrl),
+  google: (careerUrl) => new UberAdapter(careerUrl),
+  microsoft: (careerUrl) => new UberAdapter(careerUrl),
+  meta: (careerUrl) => new UberAdapter(careerUrl),
+};
+
+export const providerRegistry: Record<ATSProvider, string> = {
+  greenhouse: "greenhouse",
+  lever: "lever",
+  ashby: "ashby",
+  workday: "workday",
+  custom: "custom",
+};
+
+export function getCustomAdapter(companyKey: string, careerUrl: string): CustomCompanyAdapter {
+  const normalized = companyKey.trim().toLowerCase();
+  const factory = customAdapterRegistry[normalized];
+  if (!factory) {
+    throw new Error(`No custom adapter registered for: ${companyKey}`);
+  }
+  return factory(careerUrl);
+}

@@ -11,15 +11,25 @@ type EditableCompany = {
   id: string;
   name: string;
   atsProvider: string;
+  providerType: string;
+  syncIntervalMinutes: number;
+  adapterKey: string;
   careerUrl: string;
   isActive: boolean;
 };
 
 function toEditableCompany(company: CompanyRow): EditableCompany {
+  const providerConfig =
+    company.provider_config && typeof company.provider_config === "object"
+      ? (company.provider_config as Record<string, unknown>)
+      : {};
   return {
     id: company.id,
     name: company.name,
     atsProvider: company.ats_provider,
+    providerType: String(company.provider_type ?? company.ats_provider ?? "greenhouse"),
+    syncIntervalMinutes: Number(company.sync_interval_minutes ?? 15),
+    adapterKey: String(providerConfig.adapter ?? ""),
     careerUrl: company.career_url,
     isActive: company.is_active,
   };
@@ -53,7 +63,13 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
       const response = await fetch("/api/admin/companies", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editing),
+        body: JSON.stringify({
+          ...editing,
+          providerConfig: {
+            career_url: editing.careerUrl,
+            ...(editing.adapterKey ? { adapter: editing.adapterKey } : {}),
+          },
+        }),
       });
       const payload = (await response.json()) as {
         success?: boolean;
@@ -92,6 +108,8 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
             <tr>
               <th>Name</th>
               <th>Provider</th>
+              <th>Type</th>
+              <th>Sync (m)</th>
               <th>Career URL</th>
               <th>Status</th>
               <th>Actions</th>
@@ -109,6 +127,8 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
                 <tr key={company.id}>
                   <td>{company.name}</td>
                   <td>{company.ats_provider}</td>
+                <td>{company.provider_type ?? company.ats_provider}</td>
+                <td>{company.sync_interval_minutes ?? 15}</td>
                   <td>
                     <a href={company.career_url} target="_blank" rel="noreferrer">
                       {company.career_url}
@@ -159,14 +179,57 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
                 className="select"
                 value={editing.atsProvider}
                 onChange={(event) =>
-                  setEditing((previous) => (previous ? { ...previous, atsProvider: event.target.value } : previous))
+                  setEditing((previous) =>
+                    previous
+                      ? { ...previous, atsProvider: event.target.value, providerType: event.target.value }
+                      : previous,
+                  )
                 }
               >
                 <option value="greenhouse">Greenhouse</option>
                 <option value="lever">Lever</option>
                 <option value="ashby">Ashby</option>
                 <option value="workday">Workday</option>
+                <option value="custom">Custom Career Site</option>
               </select>
+              <label htmlFor="edit-company-sync">Sync Interval (minutes)</label>
+              <input
+                id="edit-company-sync"
+                className="input"
+                type="number"
+                min={1}
+                value={editing.syncIntervalMinutes}
+                onChange={(event) =>
+                  setEditing((previous) =>
+                    previous ? { ...previous, syncIntervalMinutes: Number(event.target.value || 1) } : previous,
+                  )
+                }
+              />
+              <label htmlFor="edit-company-adapter" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span>Custom Adapter Key</span>
+                <span className="tooltip">
+                  <button
+                    type="button"
+                    className="tooltip-trigger"
+                    aria-label="What is custom adapter key?"
+                  >
+                    ?
+                  </button>
+                  <span className="tooltip-content">
+                    Maps this company to a custom scraper/parser adapter. Example values: uber, google, microsoft.
+                    Required when ATS Provider is Custom Career Site.
+                  </span>
+                </span>
+              </label>
+              <input
+                id="edit-company-adapter"
+                className="input"
+                value={editing.adapterKey}
+                onChange={(event) =>
+                  setEditing((previous) => (previous ? { ...previous, adapterKey: event.target.value } : previous))
+                }
+                placeholder="e.g. uber, google, microsoft"
+              />
               <label htmlFor="edit-company-url">Career URL</label>
               <input
                 id="edit-company-url"

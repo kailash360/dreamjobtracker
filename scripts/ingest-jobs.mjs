@@ -4,7 +4,15 @@ import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 
-const SUPPORTED_PROVIDERS = new Set(["greenhouse", "lever", "ashby", "workday"]);
+const SUPPORTED_PROVIDERS = new Set(["greenhouse", "lever", "ashby", "workday", "custom"]);
+const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
+const CUSTOM_PROVIDER_MIN_DELAY_MS = 10_000;
+const SHARED_USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function loadDotEnvFiles() {
   const cwd = process.cwd();
@@ -39,6 +47,27 @@ function getEnv(name) {
 
 function safeText(value, fallback = "") {
   return typeof value === "string" ? value.trim() : fallback;
+}
+
+function getProviderType(company) {
+  const fromProviderType = safeText(company.provider_type, "").toLowerCase();
+  if (SUPPORTED_PROVIDERS.has(fromProviderType)) {
+    return fromProviderType;
+  }
+  const fromAts = safeText(company.ats_provider, "").toLowerCase();
+  if (SUPPORTED_PROVIDERS.has(fromAts)) {
+    return fromAts;
+  }
+  return "custom";
+}
+
+function getProviderConfig(company) {
+  if (company.provider_config && typeof company.provider_config === "object") {
+    return company.provider_config;
+  }
+  return {
+    career_url: company.career_url,
+  };
 }
 
 function getBoardTokenFromUrl(careerUrl) {
@@ -214,7 +243,7 @@ You are receiving this email because you subscribed to ${company.name}.`,
       await db.from("job_logs").insert({
         job_id: jobRecord.jobId,
         company_id: company.id,
-        source_provider: company.ats_provider,
+        source_provider: getProviderType(company),
         external_job_id: jobRecord.externalJobId,
         ingestion_run_id: ingestionRunId,
         event_type: "subscriber_notified",
@@ -316,8 +345,119 @@ async function fetchWorkdayJobs(company) {
   }));
 }
 
-async function scrapeJobs(company) {
-  switch (company.ats_provider) {
+function parseJsonLdBlocks(html) {
+  const blocks = [...html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+  return blocks
+    .map((match) => match[1])
+    .map((raw) => {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+}
+
+function flattenJsonLdJobs(entry) {
+  if (!entry) return [];
+  if (Array.isArray(entry)) {
+    return entry.flatMap((item) => flattenJsonLdJobs(item));
+  }
+  if (entry["@graph"]) {
+    return flattenJsonLdJobs(entry["@graph"]);
+  }
+  if (entry["@type"] === "JobPosting") {
+    return [entry];
+  }
+  return [];
+}
+
+function normalizeJobFromJsonLd(jobPosting, fallbackApplyUrl, fallbackExternalId) {
+  const externalId = safeText(jobPosting.identifier?.value, "") || safeText(jobPosting.url, "") || fallbackExternalId;
+  const postedAt = safeText(jobPosting.datePosted, "") || null;
+  return {
+    externalJobId: externalId,
+    title: safeText(jobPosting.title, "Untitled role"),
+    location:
+      safeText(jobPosting.jobLocation?.address?.addressLocality, "") ||
+      safeText(jobPosting.jobLocation?.address?.addressRegion, "") ||
+      null,
+    description: safeText(jobPosting.description, ""),
+    applyUrl: safeText(jobPosting.url, fallbackApplyUrl),
+    postedAt,
+    rawJson: jobPosting,
+  };
+}
+
+async function fetchUberCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const response = await fetch(careerUrl, {
+    headers: { "user-agent": SHARED_USER_AGENT, accept: "text/html,application/json" },
+  });
+  if (!response.ok) {
+    throw new Error(`Uber custom request failed (${response.status})`);
+  }
+  const html = await response.text();
+  const jsonLdEntries = parseJsonLdBlocks(html);
+  const jobPostings = jsonLdEntries.flatMap((entry) => flattenJsonLdJobs(entry));
+
+  if (jobPostings.length > 0) {
+    return jobPostings.map((posting, index) =>
+      normalizeJobFromJsonLd(posting, careerUrl, `uber-${crypto.createHash("sha1").update(String(index)).digest("hex")}`),
+    );
+  }
+
+  // Fallback heuristic parser for JSON snippets.
+  const heuristicMatches = [...html.matchAll(/"title":"([^"]+)".*?"url":"([^"]+)".*?"datePosted":"([^"]+)"/g)];
+  return heuristicMatches.map(([, title, url, datePosted]) => ({
+    externalJobId: `uber-${crypto.createHash("sha1").update(`${title}|${url}`).digest("hex").slice(0, 16)}`,
+    title: safeText(title, "Untitled role"),
+    location: null,
+    description: "",
+    applyUrl: safeText(url, careerUrl),
+    postedAt: safeText(datePosted, null),
+    rawJson: { title, url, datePosted, parser: "heuristic" },
+  }));
+}
+
+async function fetchGenericCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const response = await fetch(careerUrl, {
+    headers: { "user-agent": SHARED_USER_AGENT, accept: "text/html,application/json" },
+  });
+  if (!response.ok) {
+    throw new Error(`Custom provider request failed (${response.status})`);
+  }
+  const html = await response.text();
+  const jsonLdEntries = parseJsonLdBlocks(html);
+  const jobPostings = jsonLdEntries.flatMap((entry) => flattenJsonLdJobs(entry));
+  return jobPostings.map((posting, index) =>
+    normalizeJobFromJsonLd(
+      posting,
+      careerUrl,
+      `custom-${crypto.createHash("sha1").update(`${company.id}|${index}`).digest("hex").slice(0, 16)}`,
+    ),
+  );
+}
+
+function resolveCustomAdapter(company) {
+  const providerConfig = getProviderConfig(company);
+  const adapterKey =
+    safeText(providerConfig.adapter, "").toLowerCase() ||
+    safeText(providerConfig.company_key, "").toLowerCase() ||
+    safeText(company.name, "").toLowerCase().replace(/\s+/g, "");
+
+  if (adapterKey.includes("uber")) {
+    return fetchUberCustomJobs;
+  }
+  return fetchGenericCustomJobs;
+}
+
+async function scrapeJobs(company, providerType) {
+  switch (providerType) {
     case "greenhouse":
       return fetchGreenhouseJobs(company);
     case "lever":
@@ -326,6 +466,17 @@ async function scrapeJobs(company) {
       return fetchAshbyJobs(company);
     case "workday":
       return fetchWorkdayJobs(company);
+    case "custom": {
+      const adapter = resolveCustomAdapter(company);
+      await sleep(CUSTOM_PROVIDER_MIN_DELAY_MS);
+      try {
+        return await adapter(company);
+      } catch {
+        // Retry once as anti-bot fallback, then fail.
+        await sleep(CUSTOM_PROVIDER_MIN_DELAY_MS);
+        return adapter(company);
+      }
+    }
     default:
       return [];
   }
@@ -351,7 +502,7 @@ async function main() {
 
   const { data: companies, error: companyError } = await db
     .from("companies")
-    .select("id,name,career_url,ats_provider,is_active")
+    .select("id,name,career_url,ats_provider,provider_type,provider_config,sync_interval_minutes,last_sync_at,is_active")
     .eq("is_active", true)
     .limit(maxCompanies);
 
@@ -359,7 +510,16 @@ async function main() {
     throw companyError;
   }
 
-  const activeCompanies = (companies ?? []).filter((company) => SUPPORTED_PROVIDERS.has(company.ats_provider));
+  const activeCompanies = (companies ?? []).filter((company) => {
+    const providerType = getProviderType(company);
+    if (!SUPPORTED_PROVIDERS.has(providerType)) return false;
+    const syncIntervalMinutes = Number(company.sync_interval_minutes ?? DEFAULT_SYNC_INTERVAL_MINUTES);
+    const intervalMs = Math.max(syncIntervalMinutes, 1) * 60 * 1000;
+    if (!company.last_sync_at) return true;
+    const lastSyncMs = Date.parse(company.last_sync_at);
+    if (Number.isNaN(lastSyncMs)) return true;
+    return Date.now() - lastSyncMs >= intervalMs;
+  });
   let totalUpserted = 0;
   let totalNewJobs = 0;
   const notificationStats = { totalEmailsSent: 0, totalEmailFailures: 0 };
@@ -369,22 +529,35 @@ async function main() {
   console.log(`Filtering jobs posted in last ${lookbackMinutes} minutes`);
 
   for (const company of activeCompanies) {
+    const providerType = getProviderType(company);
     let connectorRunId = null;
+    let providerSyncLogId = null;
     const startedAt = new Date().toISOString();
     const { data: runRow } = await db
       .from("connector_runs")
       .insert({
         company_id: company.id,
-        provider: company.ats_provider,
+        provider: providerType,
         status: "running",
         started_at: startedAt,
       })
       .select("id")
       .single();
     connectorRunId = runRow?.id ?? null;
+    const { data: providerSyncRow } = await db
+      .from("provider_sync_logs")
+      .insert({
+        company_id: company.id,
+        provider: providerType,
+        status: "running",
+        started_at: startedAt,
+      })
+      .select("id")
+      .single();
+    providerSyncLogId = providerSyncRow?.id ?? null;
 
     try {
-      const jobs = await scrapeJobs(company);
+      const jobs = await scrapeJobs(company, providerType);
       const recentJobs = jobs.filter((job) => isWithinLookback(job.postedAt, lookbackStartMs));
       let companyUpserted = 0;
       let companyNewJobs = 0;
@@ -398,7 +571,7 @@ async function main() {
           apply_url: safeText(job.applyUrl, company.career_url),
           posted_at: job.postedAt ?? new Date().toISOString(),
           raw_json: job.rawJson ?? {},
-          source_provider: company.ats_provider,
+          source_provider: providerType,
           external_job_id: stableExternalId(job),
           status: "active",
           normalization_status: "pending",
@@ -415,7 +588,7 @@ async function main() {
             await db.from("job_logs").insert({
               job_id: writeResult.id,
               company_id: company.id,
-              source_provider: company.ats_provider,
+              source_provider: providerType,
               external_job_id: payload.external_job_id,
               ingestion_run_id: connectorRunId,
               event_type: "new_job_detected",
@@ -448,7 +621,7 @@ async function main() {
           await db.from("job_logs").insert({
             job_id: writeResult.id,
             company_id: company.id,
-            source_provider: company.ats_provider,
+              source_provider: providerType,
             external_job_id: payload.external_job_id,
             ingestion_run_id: connectorRunId,
             event_type: "job_synced",
@@ -469,17 +642,32 @@ async function main() {
           })
           .eq("id", connectorRunId);
       }
+      if (providerSyncLogId) {
+        await db
+          .from("provider_sync_logs")
+          .update({
+            status: "success",
+            jobs_found: jobs.length,
+            jobs_added: companyNewJobs,
+            jobs_updated: Math.max(companyUpserted - companyNewJobs, 0),
+            jobs_removed: 0,
+            finished_at: new Date().toISOString(),
+            error_message: null,
+          })
+          .eq("id", providerSyncLogId);
+      }
+      await db.from("companies").update({ last_sync_at: new Date().toISOString() }).eq("id", company.id);
       console.log(
         `[${company.name}] scanned=${jobs.length} recent=${recentJobs.length} written=${companyUpserted} new=${companyNewJobs}`,
       );
     } catch (error) {
       const message = stringifyError(error);
-      failures.push({ company: company.name, provider: company.ats_provider, message });
+      failures.push({ company: company.name, provider: providerType, message });
       if (connectorRunId) {
         await db.from("connector_errors").insert({
           connector_run_id: connectorRunId,
           company_id: company.id,
-          provider: company.ats_provider,
+          provider: providerType,
           error_type: "ingestion_failed",
           error_message: message,
           is_retryable: true,
@@ -492,6 +680,21 @@ async function main() {
             finished_at: new Date().toISOString(),
           })
           .eq("id", connectorRunId);
+      }
+      await db.from("custom_provider_errors").insert({
+        company_id: company.id,
+        provider: providerType,
+        error_message: message,
+      });
+      if (providerSyncLogId) {
+        await db
+          .from("provider_sync_logs")
+          .update({
+            status: "failed",
+            finished_at: new Date().toISOString(),
+            error_message: message,
+          })
+          .eq("id", providerSyncLogId);
       }
       console.error(`[${company.name}] failed: ${message}`);
     }

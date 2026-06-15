@@ -36,6 +36,10 @@ export interface Company {
   id: UUID;
   name: string;
   atsProvider: ATSProvider;
+  providerType?: ATSProvider;
+  providerConfig?: Record<string, unknown>;
+  syncIntervalMinutes?: number;
+  lastSyncAt?: string | null;
   careerUrl: string;
   isActive: boolean;
 }
@@ -60,4 +64,4 @@ export interface Notification {
   sentAt: string | null;
 }
 
-export type ATSProvider = "greenhouse" | "lever" | "ashby" | "workday";
+export type ATSProvider = "greenhouse" | "lever" | "ashby" | "workday" | "custom";

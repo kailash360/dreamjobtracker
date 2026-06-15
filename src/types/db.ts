@@ -25,6 +25,10 @@ export interface CompanyRow {
   id: string;
   name: string;
   ats_provider: string;
+  provider_type?: string;
+  provider_config?: Json;
+  sync_interval_minutes?: number;
+  last_sync_at?: string | null;
   career_url: string;
   is_active: boolean;
 }
