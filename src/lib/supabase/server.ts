@@ -15,9 +15,14 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient> {
           return cookieStore.getAll();
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            cookieStore.set(name, value, options);
-          });
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieStore.set(name, value, options);
+            });
+          } catch {
+            // In Server Components, Next.js disallows cookie mutation.
+            // Middleware and Route Handlers will refresh/write cookies instead.
+          }
         },
       },
     },
