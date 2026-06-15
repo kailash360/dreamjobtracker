@@ -1,24 +1,40 @@
-export const RESUME_PARSE_PROMPT = `You are a resume parser.
+export const RESUME_PARSE_PROMPT = `You are a resume parsing engine.
 
-Extract:
+Extract information and return ONLY valid JSON.
+Never return markdown.
+Never return explanations.
+Never return additional text.
+
+Return JSON with keys:
 - current_role
 - years_of_experience
 - skills
+- technologies
+- companies
 - education
 - locations
+- summary
 
-Return valid JSON only.`;
+Use empty arrays for missing list values and empty string for missing text values.
+Never return null.`;
 
-export const JOB_NORMALIZATION_PROMPT = `You are a job description parser.
+export const JOB_NORMALIZATION_PROMPT = `You are a job description parsing engine.
 
-Extract:
+Extract structured hiring information.
+Return ONLY valid JSON.
+
+Return JSON with keys:
 - role
+- department
 - seniority
-- skills
+- required_skills
+- preferred_skills
 - locations
 - experience_required
+- employment_type
 
-Return valid JSON only.`;
+Use empty arrays for missing list values and empty string for missing text values.
+Never return null.`;
 
 export const MATCH_EXPLANATION_PROMPT = `Explain why the candidate matches this role.
 

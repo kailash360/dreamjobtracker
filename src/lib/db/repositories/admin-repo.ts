@@ -26,15 +26,40 @@ export async function getAdminMetrics() {
       jobs: 1200,
       notifications: 540,
       companies: 42,
+      aiProcessing: {
+        parsedResumes: 32,
+        parsedJobs: 410,
+        resumeEmbeddings: 30,
+        jobEmbeddings: 390,
+        failedParses: 2,
+        failedEmbeddings: 1,
+      },
     };
   }
 
-  const [{ count: users }, { count: jobs }, { count: notifications }, { count: companies }] =
+  const [
+    { count: users },
+    { count: jobs },
+    { count: notifications },
+    { count: companies },
+    { count: parsedResumes },
+    { count: parsedJobs },
+    { count: resumeEmbeddings },
+    { count: jobEmbeddings },
+    { count: failedParses },
+    { count: failedEmbeddings },
+  ] =
     await Promise.all([
       db.from("users").select("*", { count: "exact", head: true }),
       db.from("jobs").select("*", { count: "exact", head: true }),
       db.from("notifications").select("*", { count: "exact", head: true }),
       db.from("companies").select("*", { count: "exact", head: true }),
+      db.from("profiles").select("*", { count: "exact", head: true }).eq("resume_parse_status", "completed"),
+      db.from("jobs").select("*", { count: "exact", head: true }).eq("normalization_status", "completed"),
+      db.from("profile_embeddings").select("*", { count: "exact", head: true }),
+      db.from("job_embeddings").select("*", { count: "exact", head: true }),
+      db.from("parsing_failures").select("*", { count: "exact", head: true }),
+      db.from("embedding_failures").select("*", { count: "exact", head: true }),
     ]);
 
   return {
@@ -42,6 +67,14 @@ export async function getAdminMetrics() {
     jobs: jobs ?? 0,
     notifications: notifications ?? 0,
     companies: companies ?? 0,
+    aiProcessing: {
+      parsedResumes: parsedResumes ?? 0,
+      parsedJobs: parsedJobs ?? 0,
+      resumeEmbeddings: resumeEmbeddings ?? 0,
+      jobEmbeddings: jobEmbeddings ?? 0,
+      failedParses: failedParses ?? 0,
+      failedEmbeddings: failedEmbeddings ?? 0,
+    },
   };
 }
 

@@ -3,8 +3,27 @@ import type { ATSConnector, ATSConnectorContext, ConnectorSyncResult } from "../
 export class GreenhouseConnector implements ATSConnector {
   provider = "greenhouse" as const;
 
+  private getBoardToken(careerUrl: string) {
+    try {
+      const parsed = new URL(careerUrl);
+      const host = parsed.hostname.toLowerCase();
+      const fromQuery = parsed.searchParams.get("for");
+      if (host === "job-boards.greenhouse.io" && fromQuery?.trim()) {
+        return fromQuery.trim();
+      }
+
+      const segments = parsed.pathname.split("/").filter(Boolean);
+      const last = segments.at(-1);
+      return last?.trim() || null;
+    } catch {
+      const parts = careerUrl.split("/").filter(Boolean);
+      const last = parts.at(-1);
+      return last?.split("?")[0] || null;
+    }
+  }
+
   async syncJobs(context: ATSConnectorContext): Promise<ConnectorSyncResult> {
-    const boardToken = context.careerUrl.split("/").filter(Boolean).pop();
+    const boardToken = this.getBoardToken(context.careerUrl);
     if (!boardToken) {
       return { status: "fallback", jobs: [] };
     }

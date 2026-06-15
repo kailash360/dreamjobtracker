@@ -4,11 +4,35 @@ import { generateEmbedding, normalizeJob, parseResume } from "@/lib/ai/openai-se
 import { upsertProfile } from "@/lib/db/repositories/profile-repo";
 import { upsertJob } from "@/lib/db/repositories/job-repo";
 import type { Json } from "@/types/db";
+import {
+  FASTEMBED_DIMENSION,
+  LEGACY_VECTOR_DIMENSION,
+  buildJobEmbeddingText,
+  buildResumeEmbeddingText,
+  padEmbeddingToLegacyDimension,
+} from "@/lib/embeddings/EmbeddingService";
+import { logEmbeddingFailure, logParsingFailure, writeSystemLog } from "@/lib/db/repositories/ai-repo";
 
 export async function processResumeUpload(userId: string, file: File, resumeUrl?: string) {
   const text = await extractTextFromFile(file);
-  const parsed = await parseResume(text);
-  const embedding = await generateEmbedding(text);
+  let parsed;
+  try {
+    parsed = await parseResume(text);
+    await writeSystemLog("resume_parsed", { userId }, "profile", userId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Resume parse failed";
+    await logParsingFailure("profile", userId, message);
+    throw error;
+  }
+
+  const embeddingInput = buildResumeEmbeddingText({
+    currentRole: parsed.current_role,
+    yearsOfExperience: parsed.years_of_experience,
+    skills: parsed.skills,
+    technologies: parsed.technologies,
+    locations: parsed.locations,
+    summary: parsed.summary,
+  });
 
   const profile = await upsertProfile({
     user_id: userId,
@@ -26,12 +50,32 @@ export async function processResumeUpload(userId: string, file: File, resumeUrl?
 
   const db = getDbClient();
   if (db) {
-    await db.from("profile_embeddings").upsert({
-      user_id: userId,
-      embedding,
-      model: "text-embedding-3-small",
-      generated_at: new Date().toISOString(),
-    });
+    try {
+      const embedding = await generateEmbedding(embeddingInput);
+      await db.from("profile_embeddings").upsert({
+        user_id: userId,
+        embedding: padEmbeddingToLegacyDimension(embedding),
+        model: "BAAI/bge-small-en-v1.5",
+        embedding_dim: FASTEMBED_DIMENSION,
+        generated_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      await writeSystemLog(
+        "embedding_generated",
+        {
+          userId,
+          sourceDimension: FASTEMBED_DIMENSION,
+          storedDimension: LEGACY_VECTOR_DIMENSION,
+        },
+        "profile",
+        userId,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Resume embedding generation failed";
+      await logEmbeddingFailure("profile", userId, "BAAI/bge-small-en-v1.5", message);
+      await writeSystemLog("embedding_failed", { userId, error: message }, "profile", userId);
+      throw error;
+    }
   }
 
   return {
@@ -41,8 +85,22 @@ export async function processResumeUpload(userId: string, file: File, resumeUrl?
 }
 
 export async function processJobNormalization(jobId: string, description: string) {
-  const normalized = await normalizeJob(description);
-  const embedding = await generateEmbedding(description);
+  let normalized;
+  try {
+    normalized = await normalizeJob(description);
+    await writeSystemLog("job_parsed", { jobId }, "job", jobId);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Job parsing failed";
+    await logParsingFailure("job", jobId, message);
+    throw error;
+  }
+  const embeddingInput = buildJobEmbeddingText({
+    role: normalized.role,
+    requiredSkills: normalized.required_skills,
+    preferredSkills: normalized.preferred_skills,
+    locations: normalized.locations,
+    description,
+  });
   const db = getDbClient();
 
   if (db) {
@@ -54,12 +112,28 @@ export async function processJobNormalization(jobId: string, description: string
         normalized_at: new Date().toISOString(),
       })
       .eq("id", jobId);
-    await db.from("job_embeddings").upsert({
-      job_id: jobId,
-      embedding,
-      model: "text-embedding-3-small",
-      generated_at: new Date().toISOString(),
-    });
+    try {
+      const embedding = await generateEmbedding(embeddingInput);
+      await db.from("job_embeddings").upsert({
+        job_id: jobId,
+        embedding: padEmbeddingToLegacyDimension(embedding),
+        model: "BAAI/bge-small-en-v1.5",
+        embedding_dim: FASTEMBED_DIMENSION,
+        generated_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      await writeSystemLog(
+        "embedding_generated",
+        { jobId, sourceDimension: FASTEMBED_DIMENSION, storedDimension: LEGACY_VECTOR_DIMENSION },
+        "job",
+        jobId,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Job embedding generation failed";
+      await logEmbeddingFailure("job", jobId, "BAAI/bge-small-en-v1.5", message);
+      await writeSystemLog("embedding_failed", { jobId, error: message }, "job", jobId);
+      throw error;
+    }
   }
 
   return normalized;
@@ -76,8 +150,24 @@ export async function createAndNormalizeJob(payload: {
   externalJobId?: string | null;
   rawJson?: Record<string, unknown> | null;
 }) {
-  const normalized = await normalizeJob(payload.description);
-  const embedding = await generateEmbedding(payload.description);
+  let normalized;
+  try {
+    normalized = await normalizeJob(payload.description);
+    await writeSystemLog(
+      "job_parsed",
+      {
+        companyId: payload.companyId,
+        title: payload.title,
+        sourceProvider: payload.sourceProvider,
+      },
+      "company",
+      payload.companyId,
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Job parsing failed";
+    await logParsingFailure("company", payload.companyId, message);
+    throw error;
+  }
   const job = await upsertJob({
     company_id: payload.companyId,
     title: payload.title,
@@ -97,12 +187,30 @@ export async function createAndNormalizeJob(payload: {
 
   const db = getDbClient();
   if (db) {
-    await db.from("job_embeddings").upsert({
-      job_id: job.id,
-      embedding,
-      model: "text-embedding-3-small",
-      generated_at: new Date().toISOString(),
+    const embeddingInput = buildJobEmbeddingText({
+      role: normalized.role,
+      requiredSkills: normalized.required_skills,
+      preferredSkills: normalized.preferred_skills,
+      locations: normalized.locations,
+      description: payload.description,
     });
+    try {
+      const embedding = await generateEmbedding(embeddingInput);
+      await db.from("job_embeddings").upsert({
+        job_id: job.id,
+        embedding: padEmbeddingToLegacyDimension(embedding),
+        model: "BAAI/bge-small-en-v1.5",
+        embedding_dim: FASTEMBED_DIMENSION,
+        generated_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      await writeSystemLog("embedding_generated", { jobId: job.id }, "job", job.id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Job embedding generation failed";
+      await logEmbeddingFailure("job", job.id, "BAAI/bge-small-en-v1.5", message);
+      await writeSystemLog("embedding_failed", { jobId: job.id, error: message }, "job", job.id);
+      throw error;
+    }
   }
 
   return job;

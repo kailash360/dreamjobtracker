@@ -1,9 +1,9 @@
 const WEIGHTS = {
-  roleMatch: 25,
-  skillMatch: 25,
-  experienceMatch: 20,
-  locationMatch: 15,
-  embeddingSimilarity: 15,
+  roleMatch: 20,
+  skillMatch: 30,
+  experienceMatch: 15,
+  locationMatch: 10,
+  embeddingSimilarity: 25,
 } as const;
 
 export interface MatchBreakdown {

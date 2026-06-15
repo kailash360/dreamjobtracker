@@ -1,6 +1,7 @@
 import { getAuthContext } from "@/lib/auth/session";
 import { getDbClient } from "@/lib/db/client";
 import { generateEmbedding } from "@/lib/ai/openai-service";
+import { FASTEMBED_DIMENSION, padEmbeddingToLegacyDimension } from "@/lib/embeddings/EmbeddingService";
 
 export async function POST(request: Request) {
   const { isAdmin } = await getAuthContext();
@@ -25,16 +26,20 @@ export async function POST(request: Request) {
     if (payload.target === "profile") {
       await db.from("profile_embeddings").upsert({
         user_id: payload.id,
-        embedding,
-        model: "text-embedding-3-small",
+        embedding: padEmbeddingToLegacyDimension(embedding),
+        model: "BAAI/bge-small-en-v1.5",
+        embedding_dim: FASTEMBED_DIMENSION,
         generated_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       });
     } else {
       await db.from("job_embeddings").upsert({
         job_id: payload.id,
-        embedding,
-        model: "text-embedding-3-small",
+        embedding: padEmbeddingToLegacyDimension(embedding),
+        model: "BAAI/bge-small-en-v1.5",
+        embedding_dim: FASTEMBED_DIMENSION,
         generated_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       });
     }
   }

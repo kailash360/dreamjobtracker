@@ -66,6 +66,36 @@ export default async function AdminPage() {
           </article>
         </div>
       </section>
+
+      <section className="card" style={{ marginTop: 16 }}>
+        <h3>AI Processing</h3>
+        <div className="grid grid-3">
+          <article className="card">
+            <p className="muted">Parsed Resumes</p>
+            <h3>{metrics.aiProcessing.parsedResumes}</h3>
+          </article>
+          <article className="card">
+            <p className="muted">Parsed Jobs</p>
+            <h3>{metrics.aiProcessing.parsedJobs}</h3>
+          </article>
+          <article className="card">
+            <p className="muted">Resume Embeddings</p>
+            <h3>{metrics.aiProcessing.resumeEmbeddings}</h3>
+          </article>
+          <article className="card">
+            <p className="muted">Job Embeddings</p>
+            <h3>{metrics.aiProcessing.jobEmbeddings}</h3>
+          </article>
+          <article className="card">
+            <p className="muted">Failed Parses</p>
+            <h3>{metrics.aiProcessing.failedParses}</h3>
+          </article>
+          <article className="card">
+            <p className="muted">Failed Embeddings</p>
+            <h3>{metrics.aiProcessing.failedEmbeddings}</h3>
+          </article>
+        </div>
+      </section>
       <section className="card" style={{ marginTop: 16 }}>
         <h3>Add Company</h3>
         <p className="muted">Add a company source for job ingestion.</p>

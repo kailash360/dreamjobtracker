@@ -5,4 +5,7 @@ export default defineConfig({
   runtime: "node-22",
   maxDuration: 3600,
   dirs: ["./trigger"],
+  build: {
+    external: ["fastembed", "onnxruntime-node"],
+  },
 });

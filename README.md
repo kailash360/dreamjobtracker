@@ -26,6 +26,8 @@ This project uses Trigger.dev for cloud schedulers:
 
 - `scheduled-ingestion` runs every 5 minutes.
 - `scheduled-notification-dispatch` runs every 5 minutes.
+- `process-resume-task`, `parse-resume-task`, `generate-resume-embedding-task`
+- `parse-job-task`, `generate-job-embedding-task`
 
 Task definitions are under `trigger/` and configured via `trigger.config.ts`.
 
@@ -40,11 +42,13 @@ Set these in Trigger.dev dashboard environment variables:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
+- `TRIGGER_SECRET_KEY`
 - `SMTP_HOST`
 - `SMTP_PORT`
 - `SMTP_USER`
 - `SMTP_PASS`
 - `SMTP_FROM`
+- `OPENAI_API_KEY` (parsing + explanation only)
 - Optional: `INGEST_MAX_COMPANIES`, `INGEST_LOOKBACK_MINUTES`
 
 Local `.env.local` should also include:
@@ -68,6 +72,8 @@ npm run trigger:dev
 
 - Trigger runtime is pinned to Node 22 (`runtime: "node-22"` in `trigger.config.ts`) to avoid Supabase realtime WebSocket issues seen on Node 21.
 - Company-level scraper failures are logged as non-fatal in ingestion so one broken scraper does not fail the whole run.
+- Embeddings are generated via FastEmbed (`BAAI/bge-small-en-v1.5`) and stored with compatibility padding in the current `vector(1536)` schema.
+- Parsing failures and embedding failures are persisted to `parsing_failures` and `embedding_failures`, and lifecycle events to `system_logs`.
 
 ### 6) GitHub Actions status
 

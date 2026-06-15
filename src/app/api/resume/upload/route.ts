@@ -1,7 +1,15 @@
 import { getAuthContext } from "@/lib/auth/session";
 import { ensurePublicUser } from "@/lib/db/repositories/user-repo";
-import { processResumeUpload } from "@/lib/pipeline/processing";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { extractTextFromFile } from "@/lib/ai/extract-text";
+import { tasks } from "@trigger.dev/sdk";
+
+function getTaskErrorMessage(error: unknown) {
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
+    return error.message;
+  }
+  return "Resume processing task failed";
+}
 
 export async function POST(request: Request) {
   const { user } = await getAuthContext();
@@ -44,11 +52,18 @@ export async function POST(request: Request) {
     resumeUrl = publicData.publicUrl ?? null;
 
     try {
-      const result = await processResumeUpload(user.id, file, resumeUrl ?? undefined);
+      const resumeText = await extractTextFromFile(file);
+      const triggerResult = await tasks.triggerAndWait("process-resume-task", {
+        userId: user.id,
+        resumeText,
+        resumeUrl,
+      });
+      if (!triggerResult.ok) {
+        throw new Error(getTaskErrorMessage(triggerResult.error));
+      }
       return Response.json({
         success: true,
-        profileId: result.profileId,
-        parsed: result.parsed,
+        parsed: triggerResult.output.parsed,
         resumeUrl,
       });
     } catch (parseError) {

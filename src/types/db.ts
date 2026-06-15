@@ -81,6 +81,52 @@ export interface NotificationRow {
   created_at: string;
 }
 
+export interface ProfileEmbeddingRow {
+  user_id: string;
+  embedding: number[] | string;
+  model: string;
+  embedding_dim: number;
+  generated_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JobEmbeddingRow {
+  job_id: string;
+  embedding: number[] | string;
+  model: string;
+  embedding_dim: number;
+  generated_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ParsingFailureRow {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  error_message: string;
+  created_at: string;
+}
+
+export interface EmbeddingFailureRow {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  model: string;
+  error_message: string;
+  created_at: string;
+}
+
+export interface SystemLogRow {
+  id: string;
+  event_type: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  payload: Json;
+  created_at: string;
+}
+
 export interface SavedJobRow {
   id: string;
   user_id: string;

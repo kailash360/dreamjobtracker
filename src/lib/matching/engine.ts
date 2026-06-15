@@ -14,8 +14,9 @@ export function calculateMatch(
   const roleMatch = resume.current_role && job.role
     ? (resume.current_role.toLowerCase().includes(job.role.toLowerCase()) ? 100 : 40)
     : 50;
-  const skillOverlap = overlapCount(resume.skills, job.skills);
-  const skillMatch = job.skills.length > 0 ? Math.min(100, Math.round((skillOverlap / job.skills.length) * 100)) : 50;
+  const requiredSkills = job.required_skills ?? [];
+  const skillOverlap = overlapCount(resume.skills, requiredSkills);
+  const skillMatch = requiredSkills.length > 0 ? Math.min(100, Math.round((skillOverlap / requiredSkills.length) * 100)) : 50;
   const experienceMatch =
     resume.years_of_experience >= job.experience_required
       ? 100

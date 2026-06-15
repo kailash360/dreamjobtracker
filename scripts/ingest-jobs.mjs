@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
+import { tasks } from "@trigger.dev/sdk";
 
 const SUPPORTED_PROVIDERS = new Set(["greenhouse", "lever", "ashby", "workday", "custom"]);
 const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
@@ -81,6 +82,10 @@ function getProviderConfig(company) {
 function getBoardTokenFromUrl(careerUrl) {
   try {
     const parsed = new URL(careerUrl);
+    const fromQuery = parsed.searchParams.get("for");
+    if (parsed.hostname.toLowerCase() === "job-boards.greenhouse.io" && fromQuery?.trim()) {
+      return fromQuery.trim();
+    }
     const segments = parsed.pathname.split("/").filter(Boolean);
     return segments.at(-1) ?? null;
   } catch {
@@ -109,6 +114,29 @@ function stringifyError(error) {
     }
   }
   return "Unknown ingestion error";
+}
+
+async function runJobAiPipeline(jobId, description) {
+  if (!process.env.TRIGGER_SECRET_KEY) {
+    return;
+  }
+  if (!description || !description.trim()) {
+    return;
+  }
+
+  const parseResult = await tasks.triggerAndWait("parse-job-task", { jobId, description });
+  if (!parseResult.ok) {
+    throw new Error(`parse-job-task failed: ${parseResult.error.message}`);
+  }
+
+  const embeddingResult = await tasks.triggerAndWait("generate-job-embedding-task", {
+    jobId,
+    description,
+    normalized: parseResult.output,
+  });
+  if (!embeddingResult.ok) {
+    throw new Error(`generate-job-embedding-task failed: ${embeddingResult.error.message}`);
+  }
 }
 
 async function upsertJobByNaturalKey(db, payload) {
@@ -630,6 +658,12 @@ export async function runIngestionJob() {
         };
 
         const writeResult = await upsertJobByNaturalKey(db, payload);
+
+        try {
+          await runJobAiPipeline(writeResult.id, payload.description);
+        } catch (aiError) {
+          console.warn(`[${company.name}] ai-pipeline failed for job ${writeResult.id}: ${stringifyError(aiError)}`);
+        }
 
         companyUpserted += 1;
         if (writeResult.isNew) {

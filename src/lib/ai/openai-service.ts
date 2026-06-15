@@ -7,6 +7,7 @@ import {
   resumeSchema,
 } from "./schemas";
 import { getRuntimeConfig } from "@/lib/runtime/config";
+import { FastEmbedService } from "@/lib/embeddings/FastEmbedService";
 
 function extractJsonFromText(raw: string): unknown {
   try {
@@ -64,8 +65,11 @@ export async function parseResume(text: string): Promise<ResumeJson> {
       current_role: "",
       years_of_experience: 0,
       skills: [],
+      technologies: [],
+      companies: [],
       education: [],
       locations: [],
+      summary: "",
     });
   }
 
@@ -81,10 +85,13 @@ export async function normalizeJob(description: string): Promise<NormalizedJobJs
   if (!runtime.integrations.openai) {
     return normalizedJobSchema.parse({
       role: "",
+      department: "",
       seniority: "",
-      skills: [],
+      required_skills: [],
+      preferred_skills: [],
       locations: [],
       experience_required: 0,
+      employment_type: "",
     });
   }
 
@@ -96,20 +103,6 @@ export async function normalizeJob(description: string): Promise<NormalizedJobJs
 }
 
 export async function generateEmbedding(text: string): Promise<number[]> {
-  const runtime = getRuntimeConfig();
-  if (!runtime.integrations.openai) {
-    return Array.from({ length: 1536 }, () => 0);
-  }
-
-  const client = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
-  });
-
-  const response = await withRetries(async () =>
-    client.embeddings.create({
-      model: "text-embedding-3-small",
-      input: text.slice(0, 8000),
-    }),
-  );
-  return response.data[0]?.embedding ?? [];
+  const embedder = new FastEmbedService();
+  return embedder.generateEmbedding(text);
 }
