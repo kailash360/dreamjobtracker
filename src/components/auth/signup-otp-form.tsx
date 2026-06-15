@@ -104,8 +104,8 @@ export function SignupOtpForm() {
             className="input"
             type="text"
             name="otp"
-            placeholder="Enter 6-digit OTP"
-            maxLength={6}
+            placeholder="Enter 8-digit OTP"
+            maxLength={8}
             value={otp}
             onChange={(event) => setOtp(event.target.value)}
           />
@@ -113,7 +113,7 @@ export function SignupOtpForm() {
             className="btn btn-secondary"
             type="button"
             onClick={verifyOtp}
-            disabled={loading || otp.trim().length < 6}
+            disabled={loading || otp.trim().length < 8}
           >
             {loading ? "Verifying..." : "Submit"}
           </button>

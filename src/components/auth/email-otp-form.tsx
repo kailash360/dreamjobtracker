@@ -56,7 +56,7 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
       }
 
       setOtpSent(true);
-      setMessage("OTP sent. Enter the 6-digit code below.");
+      setMessage("OTP sent. Enter the 8-digit code below.");
     } finally {
       setLoading(false);
     }
@@ -112,8 +112,8 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
             className="input"
             type="text"
             name="otp"
-            placeholder="Enter 6-digit OTP"
-            maxLength={6}
+            placeholder="Enter 8-digit OTP"
+            maxLength={8}
             value={otp}
             onChange={(event) => setOtp(event.target.value)}
           />
@@ -122,7 +122,7 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
             style={{ width: "100%", marginTop: 8 }}
             type="button"
             onClick={verifyOtp}
-            disabled={loading || otp.trim().length < 6}
+            disabled={loading || otp.trim().length < 8}
           >
             {loading ? "Verifying..." : "Submit"}
           </button>
