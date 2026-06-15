@@ -1,0 +1,8 @@
+import { defineConfig } from "@trigger.dev/sdk";
+
+export default defineConfig({
+  project: process.env.TRIGGER_PROJECT_REF ?? "proj_replace_me",
+  runtime: "node",
+  maxDuration: 3600,
+  dirs: ["./trigger"],
+});

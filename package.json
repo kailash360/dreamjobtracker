@@ -9,11 +9,14 @@
     "lint": "next lint",
     "ingest:jobs": "node scripts/ingest-jobs.mjs",
     "notify:send": "node scripts/send-notifications.mjs",
+    "trigger:dev": "trigger dev",
+    "trigger:deploy": "trigger deploy",
     "test": "vitest run"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.108.2",
+    "@trigger.dev/sdk": "^4.4.6",
     "mammoth": "^1.12.0",
     "next": "^15.0.0",
     "nodemailer": "^9.0.0",
@@ -22,6 +25,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "resend": "^6.12.4",
+    "trigger.dev": "^4.4.6",
     "zod": "^4.4.3"
   },
   "devDependencies": {

@@ -490,7 +490,7 @@ async function scrapeJobs(company, providerType) {
   }
 }
 
-async function main() {
+export async function runIngestionJob() {
   loadDotEnvFiles();
 
   const supabaseUrl = getEnv("NEXT_PUBLIC_SUPABASE_URL");
@@ -789,13 +789,18 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  const message =
-    error instanceof Error
-      ? `${error.message}\n${error.stack ?? ""}`
-      : typeof error === "string"
-        ? error
-        : JSON.stringify(error, null, 2);
-  console.error(`Ingestion failed: ${message}`);
-  process.exit(1);
-});
+const isDirectExecution =
+  typeof process.argv[1] === "string" && import.meta.url === new URL(process.argv[1], "file://").href;
+
+if (isDirectExecution) {
+  runIngestionJob().catch((error) => {
+    const message =
+      error instanceof Error
+        ? `${error.message}\n${error.stack ?? ""}`
+        : typeof error === "string"
+          ? error
+          : JSON.stringify(error, null, 2);
+    console.error(`Ingestion failed: ${message}`);
+    process.exit(1);
+  });
+}
