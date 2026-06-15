@@ -4,6 +4,7 @@ import { getAdminMetrics, listFeatureFlags } from "@/lib/db/repositories/admin-r
 import { listCompanies } from "@/lib/db/repositories/company-repo";
 import { createCompanyFromAdmin } from "@/actions/admin";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { CompanyManager } from "@/components/admin/company-manager";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
@@ -95,48 +96,7 @@ export default async function AdminPage() {
         </form>
       </section>
 
-      <section className="card" style={{ marginTop: 16 }}>
-        <h3>Companies</h3>
-        <p className="muted">Showing latest configured companies.</p>
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Provider</th>
-                <th>Career URL</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {companies.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="muted">
-                    No companies added yet.
-                  </td>
-                </tr>
-              ) : (
-                companies.map((company) => (
-                  <tr key={company.id}>
-                    <td>{company.name}</td>
-                    <td>{company.ats_provider}</td>
-                    <td>
-                      <a href={company.career_url} target="_blank" rel="noreferrer">
-                        {company.career_url}
-                      </a>
-                    </td>
-                    <td>
-                      <span className={`badge ${company.is_active ? "badge-green" : "badge-red"}`}>
-                        {company.is_active ? "Active" : "Inactive"}
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <CompanyManager initialCompanies={companies} />
 
       <section className="card" style={{ marginTop: 16 }}>
         <h3>Feature Flags</h3>

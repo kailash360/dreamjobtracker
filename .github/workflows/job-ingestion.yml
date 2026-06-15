@@ -2,7 +2,7 @@ name: Job Ingestion
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 jobs:
@@ -26,3 +26,4 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           INGEST_MAX_COMPANIES: ${{ vars.INGEST_MAX_COMPANIES }}
+          INGEST_LOOKBACK_MINUTES: "60"

@@ -86,11 +86,31 @@ async function upsertJobByNaturalKey(db, payload) {
   if (existing?.id) {
     const { error: updateError } = await db.from("jobs").update(payload).eq("id", existing.id);
     if (updateError) throw updateError;
-    return;
+    return { id: existing.id, isNew: false };
   }
 
-  const { error: insertError } = await db.from("jobs").insert(payload);
-  if (insertError) throw insertError;
+  const { data: inserted, error: insertError } = await db.from("jobs").insert(payload).select("id").single();
+  if (insertError) {
+    // Handle race conditions where another ingestion run inserted first.
+    const { data: fallback, error: fallbackError } = await db
+      .from("jobs")
+      .select("id")
+      .eq("company_id", payload.company_id)
+      .eq("source_provider", payload.source_provider)
+      .eq("external_job_id", payload.external_job_id)
+      .maybeSingle();
+    if (fallbackError) throw fallbackError;
+    if (fallback?.id) return { id: fallback.id, isNew: false };
+    throw insertError;
+  }
+  return { id: inserted.id, isNew: true };
+}
+
+function isWithinLookback(postedAt, lookbackStartMs) {
+  if (!postedAt) return false;
+  const postedMs = Date.parse(postedAt);
+  if (Number.isNaN(postedMs)) return false;
+  return postedMs >= lookbackStartMs;
 }
 
 async function fetchGreenhouseJobs(company) {
@@ -190,6 +210,8 @@ async function main() {
   const supabaseUrl = getEnv("NEXT_PUBLIC_SUPABASE_URL");
   const serviceRoleKey = getEnv("SUPABASE_SERVICE_ROLE_KEY");
   const maxCompanies = Number(process.env.INGEST_MAX_COMPANIES ?? "100");
+  const lookbackMinutes = Number(process.env.INGEST_LOOKBACK_MINUTES ?? "60");
+  const lookbackStartMs = Date.now() - lookbackMinutes * 60 * 1000;
 
   const db = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -207,9 +229,11 @@ async function main() {
 
   const activeCompanies = (companies ?? []).filter((company) => SUPPORTED_PROVIDERS.has(company.ats_provider));
   let totalUpserted = 0;
+  let totalNewJobs = 0;
   const failures = [];
 
   console.log(`Found ${activeCompanies.length} active companies to ingest`);
+  console.log(`Filtering jobs posted in last ${lookbackMinutes} minutes`);
 
   for (const company of activeCompanies) {
     let connectorRunId = null;
@@ -228,9 +252,11 @@ async function main() {
 
     try {
       const jobs = await scrapeJobs(company);
+      const recentJobs = jobs.filter((job) => isWithinLookback(job.postedAt, lookbackStartMs));
       let companyUpserted = 0;
+      let companyNewJobs = 0;
 
-      for (const job of jobs) {
+      for (const job of recentJobs) {
         const payload = {
           company_id: company.id,
           title: safeText(job.title, "Untitled role"),
@@ -247,11 +273,26 @@ async function main() {
           updated_at: new Date().toISOString(),
         };
 
-        await upsertJobByNaturalKey(db, payload);
+        const writeResult = await upsertJobByNaturalKey(db, payload);
 
         companyUpserted += 1;
+        if (writeResult.isNew) {
+          companyNewJobs += 1;
+          if (connectorRunId) {
+            await db.from("job_logs").insert({
+              job_id: writeResult.id,
+              company_id: company.id,
+              source_provider: company.ats_provider,
+              external_job_id: payload.external_job_id,
+              ingestion_run_id: connectorRunId,
+              event_type: "new_job_detected",
+              payload: job.rawJson ?? {},
+            });
+          }
+        }
         if (connectorRunId) {
           await db.from("job_logs").insert({
+            job_id: writeResult.id,
             company_id: company.id,
             source_provider: company.ats_provider,
             external_job_id: payload.external_job_id,
@@ -263,6 +304,7 @@ async function main() {
       }
 
       totalUpserted += companyUpserted;
+      totalNewJobs += companyNewJobs;
       if (connectorRunId) {
         await db
           .from("connector_runs")
@@ -273,7 +315,9 @@ async function main() {
           })
           .eq("id", connectorRunId);
       }
-      console.log(`[${company.name}] upserted ${companyUpserted} jobs`);
+      console.log(
+        `[${company.name}] scanned=${jobs.length} recent=${recentJobs.length} written=${companyUpserted} new=${companyNewJobs}`,
+      );
     } catch (error) {
       const message = stringifyError(error);
       failures.push({ company: company.name, provider: company.ats_provider, message });
@@ -299,7 +343,7 @@ async function main() {
     }
   }
 
-  console.log(`Ingestion finished. Total upserted jobs: ${totalUpserted}`);
+  console.log(`Ingestion finished. Total written jobs: ${totalUpserted}. Total new jobs detected: ${totalNewJobs}`);
   if (failures.length > 0) {
     console.log("Failures:");
     for (const failure of failures) {

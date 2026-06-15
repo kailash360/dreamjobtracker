@@ -127,3 +127,37 @@ export async function listCompanies(limit = 25): Promise<CompanyRow[]> {
   if (error) throw error;
   return (data ?? []) as CompanyRow[];
 }
+
+export async function updateCompany(
+  companyId: string,
+  input: {
+    name: string;
+    atsProvider: string;
+    careerUrl: string;
+    isActive: boolean;
+  },
+) {
+  const db = getDbClient();
+  const payload = {
+    name: input.name.trim(),
+    ats_provider: input.atsProvider.trim().toLowerCase(),
+    career_url: input.careerUrl.trim(),
+    is_active: input.isActive,
+  };
+
+  if (!db) {
+    const existing = mockCompanies.find((company) => company.id === companyId);
+    if (!existing) {
+      throw new Error("Company not found.");
+    }
+    existing.name = payload.name;
+    existing.ats_provider = payload.ats_provider;
+    existing.career_url = payload.career_url;
+    existing.is_active = payload.is_active;
+    return existing;
+  }
+
+  const { data, error } = await db.from("companies").update(payload).eq("id", companyId).select("*").single();
+  if (error) throw error;
+  return data as CompanyRow;
+}
