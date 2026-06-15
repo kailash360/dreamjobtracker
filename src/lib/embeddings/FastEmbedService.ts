@@ -6,7 +6,8 @@ type FlagEmbeddingInstance = Awaited<ReturnType<FastEmbedModule["FlagEmbedding"]
 let modelPromise: Promise<FlagEmbeddingInstance> | null = null;
 
 async function loadFastEmbed() {
-  return import("fastembed");
+  const runtimeImport = new Function("moduleName", "return import(moduleName)");
+  return runtimeImport("fastembed") as Promise<FastEmbedModule>;
 }
 
 async function getModel() {
