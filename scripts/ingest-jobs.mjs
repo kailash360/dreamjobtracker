@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
+import nodemailer from "nodemailer";
 
 const SUPPORTED_PROVIDERS = new Set(["greenhouse", "lever", "ashby", "workday"]);
 
@@ -104,6 +105,132 @@ async function upsertJobByNaturalKey(db, payload) {
     throw insertError;
   }
   return { id: inserted.id, isNew: true };
+}
+
+async function listSubscriberEmailsForCompany(db, companyId) {
+  const { data: subscriptions, error: subscriptionError } = await db
+    .from("user_companies")
+    .select("user_id")
+    .eq("company_id", companyId);
+  if (subscriptionError) throw subscriptionError;
+  const userIds = [...new Set((subscriptions ?? []).map((row) => row.user_id).filter(Boolean))];
+  if (userIds.length === 0) return [];
+
+  const { data: users, error: userError } = await db.from("users").select("id,email").in("id", userIds);
+  if (userError) throw userError;
+
+  return (users ?? [])
+    .filter((row) => typeof row.email === "string" && row.email.trim().length > 0)
+    .map((row) => ({ userId: row.id, email: row.email.trim() }));
+}
+
+async function createOrGetJobNotification(db, userId, jobId) {
+  const dedupKey = `new-job:${userId}:${jobId}`;
+  const { data: existing, error: existingError } = await db
+    .from("notifications")
+    .select("id,status")
+    .eq("dedup_key", dedupKey)
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (existing?.id) return { notificationId: existing.id, deduped: true };
+
+  const { data: created, error: createError } = await db
+    .from("notifications")
+    .insert({
+      user_id: userId,
+      job_id: jobId,
+      status: "pending",
+      dedup_key: dedupKey,
+    })
+    .select("id")
+    .single();
+  if (createError) throw createError;
+  return { notificationId: created.id, deduped: false };
+}
+
+async function sendNewJobEmails(input) {
+  const {
+    db,
+    company,
+    jobRecord,
+    smtpConfig,
+    stats,
+    ingestionRunId,
+  } = input;
+
+  const subscribers = await listSubscriberEmailsForCompany(db, company.id);
+  if (subscribers.length === 0) return;
+
+  const transporter =
+    smtpConfig.smtpHost && smtpConfig.smtpUser && smtpConfig.smtpPass && smtpConfig.smtpFrom
+      ? nodemailer.createTransport({
+          host: smtpConfig.smtpHost,
+          port: smtpConfig.smtpPort,
+          secure: smtpConfig.smtpPort === 465,
+          auth: { user: smtpConfig.smtpUser, pass: smtpConfig.smtpPass },
+        })
+      : null;
+
+  for (const subscriber of subscribers) {
+    const { notificationId, deduped } = await createOrGetJobNotification(db, subscriber.userId, jobRecord.jobId);
+    if (deduped) continue;
+
+    try {
+      if (!transporter) {
+        await db
+          .from("notifications")
+          .update({
+            status: "pending",
+            error_message: "SMTP not configured in ingestion environment",
+          })
+          .eq("id", notificationId);
+      } else {
+        const emailResult = await transporter.sendMail({
+          from: smtpConfig.smtpFrom,
+          to: subscriber.email,
+          subject: `New job at ${company.name}: ${jobRecord.title}`,
+          text: `A new role was posted by ${company.name}.
+
+Role: ${jobRecord.title}
+Location: ${jobRecord.location ?? "Not specified"}
+Posted At: ${jobRecord.postedAt ?? "Recently"}
+Apply Link: ${jobRecord.applyUrl}
+
+You are receiving this email because you subscribed to ${company.name}.`,
+        });
+
+        await db
+          .from("notifications")
+          .update({
+            status: "sent",
+            sent_at: new Date().toISOString(),
+            provider_message_id: emailResult.messageId ?? null,
+            error_message: null,
+          })
+          .eq("id", notificationId);
+        stats.totalEmailsSent += 1;
+      }
+
+      await db.from("job_logs").insert({
+        job_id: jobRecord.jobId,
+        company_id: company.id,
+        source_provider: company.ats_provider,
+        external_job_id: jobRecord.externalJobId,
+        ingestion_run_id: ingestionRunId,
+        event_type: "subscriber_notified",
+        payload: { user_id: subscriber.userId, email: subscriber.email },
+      });
+    } catch (notifyError) {
+      await db
+        .from("notifications")
+        .update({
+          status: "failed",
+          error_message: stringifyError(notifyError),
+        })
+        .eq("id", notificationId);
+      stats.totalEmailFailures += 1;
+    }
+  }
 }
 
 function isWithinLookback(postedAt, lookbackStartMs) {
@@ -212,6 +339,11 @@ async function main() {
   const maxCompanies = Number(process.env.INGEST_MAX_COMPANIES ?? "100");
   const lookbackMinutes = Number(process.env.INGEST_LOOKBACK_MINUTES ?? "60");
   const lookbackStartMs = Date.now() - lookbackMinutes * 60 * 1000;
+  const smtpHost = process.env.SMTP_HOST ?? null;
+  const smtpPort = Number(process.env.SMTP_PORT ?? "587");
+  const smtpUser = process.env.SMTP_USER ?? null;
+  const smtpPass = process.env.SMTP_PASS ?? null;
+  const smtpFrom = process.env.SMTP_FROM ?? null;
 
   const db = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -230,6 +362,7 @@ async function main() {
   const activeCompanies = (companies ?? []).filter((company) => SUPPORTED_PROVIDERS.has(company.ats_provider));
   let totalUpserted = 0;
   let totalNewJobs = 0;
+  const notificationStats = { totalEmailsSent: 0, totalEmailFailures: 0 };
   const failures = [];
 
   console.log(`Found ${activeCompanies.length} active companies to ingest`);
@@ -289,6 +422,27 @@ async function main() {
               payload: job.rawJson ?? {},
             });
           }
+          await sendNewJobEmails({
+            db,
+            company,
+            ingestionRunId: connectorRunId,
+            jobRecord: {
+              jobId: writeResult.id,
+              externalJobId: payload.external_job_id,
+              title: payload.title,
+              location: payload.location,
+              postedAt: payload.posted_at,
+              applyUrl: payload.apply_url,
+            },
+            smtpConfig: {
+              smtpHost,
+              smtpPort,
+              smtpUser,
+              smtpPass,
+              smtpFrom,
+            },
+            stats: notificationStats,
+          });
         }
         if (connectorRunId) {
           await db.from("job_logs").insert({
@@ -343,7 +497,9 @@ async function main() {
     }
   }
 
-  console.log(`Ingestion finished. Total written jobs: ${totalUpserted}. Total new jobs detected: ${totalNewJobs}`);
+  console.log(
+    `Ingestion finished. Total written jobs: ${totalUpserted}. Total new jobs detected: ${totalNewJobs}. Emails sent: ${notificationStats.totalEmailsSent}. Email failures: ${notificationStats.totalEmailFailures}`,
+  );
   if (failures.length > 0) {
     console.log("Failures:");
     for (const failure of failures) {

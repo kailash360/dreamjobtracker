@@ -16,6 +16,11 @@ jobs:
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_SERVICE_KEY }}
       INGEST_MAX_COMPANIES: ${{ vars.INGEST_MAX_COMPANIES }}
       INGEST_LOOKBACK_MINUTES: "60"
+      SMTP_HOST: ${{ secrets.SMTP_HOST || vars.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT || vars.SMTP_PORT }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      SMTP_FROM: ${{ secrets.SMTP_FROM || vars.SMTP_FROM }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
