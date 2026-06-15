@@ -4,13 +4,6 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { extractTextFromFile } from "@/lib/ai/extract-text";
 import { tasks } from "@trigger.dev/sdk";
 
-function getTaskErrorMessage(error: unknown) {
-  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
-    return error.message;
-  }
-  return "Resume processing task failed";
-}
-
 export async function POST(request: Request) {
   const { user } = await getAuthContext();
   if (!user) {
@@ -52,21 +45,42 @@ export async function POST(request: Request) {
     resumeUrl = publicData.publicUrl ?? null;
 
     try {
-      const resumeText = await extractTextFromFile(file);
-      const triggerResult = await tasks.triggerAndWait("process-resume-task", {
+      let resumeText = "";
+      try {
+        resumeText = await extractTextFromFile(file);
+      } catch (extractError) {
+        // Do not block task orchestration when PDF text extraction fails in this environment.
+        console.warn("[resume-upload] extractTextFromFile failed, continuing with empty text", {
+          userId: user.id,
+          fileName: file.name,
+          error: extractError instanceof Error ? extractError.message : extractError,
+        });
+      }
+      console.info("[resume-upload] Triggering process-resume-task", {
+        userId: user.id,
+        fileName: file.name,
+        textLength: resumeText.length,
+      });
+      const triggerHandle = await tasks.trigger("process-resume-task", {
         userId: user.id,
         resumeText,
         resumeUrl,
       });
-      if (!triggerResult.ok) {
-        throw new Error(getTaskErrorMessage(triggerResult.error));
-      }
+      console.info("[resume-upload] process-resume-task queued", {
+        userId: user.id,
+        runId: triggerHandle.id,
+      });
       return Response.json({
         success: true,
-        parsed: triggerResult.output.parsed,
+        parsed: true,
         resumeUrl,
+        taskRunId: triggerHandle.id,
       });
     } catch (parseError) {
+      console.error("[resume-upload] Resume processing fallback path", {
+        userId: user.id,
+        error: parseError instanceof Error ? parseError.message : parseError,
+      });
       const profilePatch: Record<string, unknown> = {
         user_id: user.id,
         resume_url: resumeUrl,

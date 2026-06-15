@@ -174,3 +174,25 @@ export const generateJobEmbeddingTask = task({
     }
   },
 });
+
+export const processJobAiTask = task({
+  id: "process-job-ai-task",
+  retry: { maxAttempts: 3 },
+  run: async (payload: { jobId: string; description: string }) => {
+    const parseResult = await tasks.triggerAndWait<typeof parseJobTask>(parseJobTask.id, payload);
+    if (!parseResult.ok) {
+      throw new Error(getTaskErrorMessage(parseResult.error));
+    }
+
+    const embeddingResult = await tasks.triggerAndWait<typeof generateJobEmbeddingTask>(generateJobEmbeddingTask.id, {
+      jobId: payload.jobId,
+      description: payload.description,
+      normalized: parseResult.output,
+    });
+    if (!embeddingResult.ok) {
+      throw new Error(getTaskErrorMessage(embeddingResult.error));
+    }
+
+    return { success: true };
+  },
+});

@@ -21,11 +21,21 @@ export async function extractTextFromFile(file: File): Promise<string> {
   const buffer = Buffer.from(arrayBuffer);
 
   if (file.type === "application/pdf") {
-    const { PDFParse } = await import("pdf-parse");
-    const parser = new PDFParse({ data: buffer });
-    const parsed = await parser.getText();
-    await parser.destroy();
-    return parsed.text?.trim() ?? "";
+    try {
+      const { PDFParse } = await import("pdf-parse");
+      const parser = new PDFParse({ data: buffer });
+      const parsed = await parser.getText();
+      await parser.destroy();
+      return parsed.text?.trim() ?? "";
+    } catch {
+      const pdfParseModule = await import("pdf-parse");
+      const legacyParser = (pdfParseModule as unknown as { default?: (input: Buffer) => Promise<{ text?: string }> }).default;
+      if (!legacyParser) {
+        throw new Error("Failed to parse PDF: unsupported pdf-parse runtime shape.");
+      }
+      const parsed = await legacyParser(buffer);
+      return parsed.text?.trim() ?? "";
+    }
   }
 
   const mammoth = await import("mammoth");

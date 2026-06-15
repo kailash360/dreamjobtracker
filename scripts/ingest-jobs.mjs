@@ -124,19 +124,11 @@ async function runJobAiPipeline(jobId, description) {
     return;
   }
 
-  const parseResult = await tasks.triggerAndWait("parse-job-task", { jobId, description });
-  if (!parseResult.ok) {
-    throw new Error(`parse-job-task failed: ${parseResult.error.message}`);
-  }
-
-  const embeddingResult = await tasks.triggerAndWait("generate-job-embedding-task", {
+  const handle = await tasks.trigger("process-job-ai-task", {
     jobId,
     description,
-    normalized: parseResult.output,
   });
-  if (!embeddingResult.ok) {
-    throw new Error(`generate-job-embedding-task failed: ${embeddingResult.error.message}`);
-  }
+  console.info(`[ai-pipeline] queued process-job-ai-task runId=${handle.id} jobId=${jobId}`);
 }
 
 async function upsertJobByNaturalKey(db, payload) {
