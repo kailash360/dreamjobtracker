@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { cache } from "react";
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   const parts = token.split(".");
@@ -30,31 +31,31 @@ function hasPasswordAmrClaim(accessToken: string | undefined): boolean {
   });
 }
 
-export async function getCurrentUser() {
+export const getCurrentUser = cache(async () => {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   return user;
-}
+});
 
-export async function getCurrentSession() {
+export const getCurrentSession = cache(async () => {
   const supabase = await createSupabaseServerClient();
   const {
     data: { session },
   } = await supabase.auth.getSession();
   return session;
-}
+});
 
-export async function getCurrentProfile(userId: string | undefined) {
+export const getCurrentProfile = cache(async (userId: string | undefined) => {
   if (!userId) {
     return null;
   }
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.from("profiles").select("*").eq("user_id", userId).maybeSingle();
   return data;
-}
+});
 
 export async function isAdminUser(
   email: string | undefined,
@@ -76,7 +77,7 @@ export async function isAdminUser(
   return hasPasswordAmrClaim(accessToken);
 }
 
-export async function getAuthContext() {
+export const getAuthContext = cache(async () => {
   const user = await getCurrentUser();
   const session = await getCurrentSession();
   const profile = user ? await getCurrentProfile(user.id) : null;
@@ -88,4 +89,4 @@ export async function getAuthContext() {
     profile,
     isAdmin,
   };
-}
+});

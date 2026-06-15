@@ -1,11 +1,11 @@
+import { PageHeader } from "@/components/layout/app-shell";
 import { getAuthContext } from "@/lib/auth/session";
-import { AppShell } from "@/components/layout/app-shell";
 import { getTrackedCompanies } from "@/lib/db/repositories/company-repo";
 import { listUserMatches } from "@/lib/db/repositories/job-repo";
 import { getUserNotifications } from "@/lib/notifications/service";
 
 export default async function DashboardPage() {
-  const { user, isAdmin: admin } = await getAuthContext();
+  const { user } = await getAuthContext();
   const trackedCompanies = user ? await getTrackedCompanies(user.id) : [];
   const matches = user ? await listUserMatches(user.id) : [];
   const notifications = user ? await getUserNotifications(user.id) : [];
@@ -17,13 +17,8 @@ export default async function DashboardPage() {
       : 0;
 
   return (
-    <AppShell
-      title="Dashboard"
-      subtitle="Primary landing page for tracked opportunities and recent matches."
-      userName={user?.user_metadata?.full_name}
-      userEmail={user?.email}
-      isAdmin={admin}
-    >
+    <>
+      <PageHeader title="Dashboard" subtitle="Primary landing page for tracked opportunities and recent matches." />
       <section className="grid grid-4">
         <article className="card">
           <p className="muted">Tracked Companies</p>
@@ -103,6 +98,6 @@ export default async function DashboardPage() {
           <span className="badge badge-dev">Under Development</span>
         </article>
       </section>
-    </AppShell>
+    </>
   );
 }

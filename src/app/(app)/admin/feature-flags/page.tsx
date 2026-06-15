@@ -1,23 +1,18 @@
-import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/app-shell";
 import { getAuthContext } from "@/lib/auth/session";
 import { listFeatureFlags } from "@/lib/db/repositories/admin-repo";
 import { redirect } from "next/navigation";
 
 export default async function FeatureFlagsPage() {
-  const { user, isAdmin } = await getAuthContext();
+  const { isAdmin } = await getAuthContext();
   if (!isAdmin) {
     redirect("/login?next=/admin/feature-flags&error=Admin access requires email and password login.");
   }
   const flags = await listFeatureFlags();
 
   return (
-    <AppShell
-      title="Feature Flags"
-      subtitle="Enable or disable feature access safely."
-      userName={user?.user_metadata?.full_name}
-      userEmail={user?.email}
-      isAdmin={isAdmin}
-    >
+    <>
+      <PageHeader title="Feature Flags" subtitle="Enable or disable feature access safely." />
       <section className="card">
         <table className="table">
           <thead>
@@ -47,6 +42,6 @@ export default async function FeatureFlagsPage() {
       <p style={{ marginTop: 12 }}>
         <span className="badge badge-dev">Under Development: inline toggle controls and rollout targeting</span>
       </p>
-    </AppShell>
+    </>
   );
 }

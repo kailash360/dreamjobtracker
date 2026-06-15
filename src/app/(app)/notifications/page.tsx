@@ -1,19 +1,14 @@
-import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/app-shell";
 import { getAuthContext } from "@/lib/auth/session";
 import { getUserNotifications } from "@/lib/notifications/service";
 
 export default async function NotificationsPage() {
-  const { user, isAdmin: admin } = await getAuthContext();
+  const { user } = await getAuthContext();
   const notifications = user ? await getUserNotifications(user.id) : [];
 
   return (
-    <AppShell
-      title="Notifications"
-      subtitle="Understand why each role matched and when alerts were sent."
-      userName={user?.user_metadata?.full_name}
-      userEmail={user?.email}
-      isAdmin={admin}
-    >
+    <>
+      <PageHeader title="Notifications" subtitle="Understand why each role matched and when alerts were sent." />
       <section className="card">
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn btn-primary" type="button">
@@ -44,8 +39,8 @@ export default async function NotificationsPage() {
             ) : (
               notifications.map((notification) => (
                 <tr key={notification.id}>
-                  <td>Tracked company</td>
-                  <td>Matched role</td>
+                  <td>{notification.company_name ?? "Unknown company"}</td>
+                  <td>{notification.job_title ?? "Unknown role"}</td>
                   <td>
                     <span className="badge badge-yellow">N/A</span>
                   </td>
@@ -60,6 +55,6 @@ export default async function NotificationsPage() {
       <p style={{ marginTop: 12 }}>
         <span className="badge badge-dev">Under Development: read/unread filters and detailed notification reasons</span>
       </p>
-    </AppShell>
+    </>
   );
 }

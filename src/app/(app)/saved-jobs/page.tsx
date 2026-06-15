@@ -1,19 +1,14 @@
-import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/app-shell";
 import { getAuthContext } from "@/lib/auth/session";
 import { listSavedJobs } from "@/lib/db/repositories/job-repo";
 
 export default async function SavedJobsPage() {
-  const { user, isAdmin } = await getAuthContext();
+  const { user } = await getAuthContext();
   const savedJobs = user ? await listSavedJobs(user.id) : [];
 
   return (
-    <AppShell
-      title="Saved Jobs"
-      subtitle="Track your application pipeline from saved to offer."
-      userName={user?.user_metadata?.full_name}
-      userEmail={user?.email}
-      isAdmin={isAdmin}
-    >
+    <>
+      <PageHeader title="Saved Jobs" subtitle="Track your application pipeline from saved to offer." />
       <section className="card">
         <table className="table">
           <thead>
@@ -43,6 +38,6 @@ export default async function SavedJobsPage() {
       <p style={{ marginTop: 12 }}>
         <span className="badge badge-dev">Under Development: drag-and-drop status board</span>
       </p>
-    </AppShell>
+    </>
   );
 }

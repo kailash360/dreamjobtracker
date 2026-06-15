@@ -12,7 +12,19 @@ type AppShellProps = {
   children: ReactNode;
 };
 
-export function AppShell({ title, subtitle, userName, userEmail, isAdmin, children }: AppShellProps) {
+type AppFrameProps = {
+  userName?: string;
+  userEmail?: string;
+  isAdmin: boolean;
+  children: ReactNode;
+};
+
+type PageHeaderProps = {
+  title: string;
+  subtitle: string;
+};
+
+export function AppFrame({ userName, userEmail, isAdmin, children }: AppFrameProps) {
   const displayIdentity = userName?.trim() || userEmail || "Signed in";
 
   return (
@@ -39,13 +51,27 @@ export function AppShell({ title, subtitle, userName, userEmail, isAdmin, childr
       </aside>
 
       <main className="main-content">
-        <header className="page-header">
-          <h1>{title}</h1>
-          <p>{subtitle}</p>
-        </header>
         {children}
       </main>
       <Navigation isAdmin={isAdmin} mobile />
     </div>
+  );
+}
+
+export function PageHeader({ title, subtitle }: PageHeaderProps) {
+  return (
+    <header className="page-header">
+      <h1>{title}</h1>
+      <p>{subtitle}</p>
+    </header>
+  );
+}
+
+export function AppShell({ title, subtitle, userName, userEmail, isAdmin, children }: AppShellProps) {
+  return (
+    <AppFrame userName={userName} userEmail={userEmail} isAdmin={isAdmin}>
+      <PageHeader title={title} subtitle={subtitle} />
+      {children}
+    </AppFrame>
   );
 }

@@ -1,13 +1,13 @@
 import {
   createNotification,
   findNotificationByDedupKey,
-  listNotifications,
+  listNotificationsDetailed,
   updateNotificationStatus,
 } from "@/lib/db/repositories/job-repo";
 import { sendJobNotification } from "@/lib/email/send";
 
 export async function getUserNotifications(userId: string) {
-  return listNotifications(userId);
+  return listNotificationsDetailed(userId);
 }
 
 export async function notifyUserForMatch(input: {

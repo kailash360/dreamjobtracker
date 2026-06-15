@@ -1,5 +1,5 @@
 import { getAuthContext } from "@/lib/auth/session";
-import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/app-shell";
 import { getAdminMetrics, listFeatureFlags } from "@/lib/db/repositories/admin-repo";
 import { listCompanies } from "@/lib/db/repositories/company-repo";
 import { createCompanyFromAdmin } from "@/actions/admin";
@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 
 export default async function AdminPage() {
-  const { user, isAdmin: admin } = await getAuthContext();
+  const { isAdmin: admin } = await getAuthContext();
   if (!admin) {
     redirect("/login?next=/admin&error=Admin access requires email and password login.");
   }
@@ -19,13 +19,8 @@ export default async function AdminPage() {
   const companies = await listCompanies(20);
 
   return (
-    <AppShell
-      title="Admin Dashboard"
-      subtitle="Operational control center for users, companies, connectors, and plans."
-      userName={user?.user_metadata?.full_name}
-      userEmail={user?.email}
-      isAdmin={admin}
-    >
+    <>
+      <PageHeader title="Admin Dashboard" subtitle="Operational control center for users, companies, connectors, and plans." />
       <section className="grid grid-4">
         <article className="card">
           <p className="muted">Users</p>
@@ -95,38 +90,20 @@ export default async function AdminPage() {
             <option value="custom">Custom Career Site</option>
           </select>
           <label htmlFor="companySyncInterval">Sync Interval (minutes)</label>
-          <input
-            id="companySyncInterval"
-            className="input"
-            name="syncIntervalMinutes"
-            type="number"
-            min={1}
-            defaultValue={15}
-            required
-          />
+          <input id="companySyncInterval" className="input" name="syncIntervalMinutes" type="number" min={1} defaultValue={15} required />
           <label htmlFor="companyAdapterKey" style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span>Custom Adapter Key (optional)</span>
             <span className="tooltip">
-              <button
-                type="button"
-                className="tooltip-trigger"
-                aria-label="What is custom adapter key?"
-              >
+              <button type="button" className="tooltip-trigger" aria-label="What is custom adapter key?">
                 ?
               </button>
               <span className="tooltip-content">
-                Maps this company to a custom scraper/parser adapter. Example values: uber, google, microsoft.
-                Required when ATS Provider is Custom Career Site.
+                Maps this company to a custom scraper/parser adapter. Example values: uber, google, microsoft. Required when ATS
+                Provider is Custom Career Site.
               </span>
             </span>
           </label>
-          <input
-            id="companyAdapterKey"
-            className="input"
-            name="adapterKey"
-            type="text"
-            placeholder="e.g. uber, google, microsoft"
-          />
+          <input id="companyAdapterKey" className="input" name="adapterKey" type="text" placeholder="e.g. uber, google, microsoft" />
           <p className="muted" style={{ marginTop: 0 }}>
             For custom providers, set adapter key so ingestion selects the correct parser.
           </p>
@@ -142,10 +119,8 @@ export default async function AdminPage() {
         <Link href="/admin/feature-flags">Open Feature Flags</Link>
       </section>
       <p style={{ marginTop: 12 }}>
-        <span className="badge badge-dev">
-          Under Development: user/company management tables, plan CRUD, and advanced charts
-        </span>
+        <span className="badge badge-dev">Under Development: user/company management tables, plan CRUD, and advanced charts</span>
       </p>
-    </AppShell>
+    </>
   );
 }

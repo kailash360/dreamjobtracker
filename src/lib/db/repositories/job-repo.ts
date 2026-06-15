@@ -15,6 +15,11 @@ export interface JobFilters {
   offset?: number;
 }
 
+export interface NotificationListItem extends NotificationRow {
+  job_title: string | null;
+  company_name: string | null;
+}
+
 export async function listJobs(filters: JobFilters = {}): Promise<JobRow[]> {
   const db = getDbClient();
   if (!db) {
@@ -122,6 +127,58 @@ export async function listNotifications(userId: string): Promise<NotificationRow
     .order("created_at", { ascending: false });
   if (error) throw error;
   return (data ?? []) as NotificationRow[];
+}
+
+export async function listNotificationsDetailed(userId: string): Promise<NotificationListItem[]> {
+  const db = getDbClient();
+  if (!db) {
+    return mockNotifications
+      .filter((row) => row.user_id === userId)
+      .map((row) => ({
+        ...row,
+        job_title: null,
+        company_name: null,
+      }));
+  }
+
+  const { data, error } = await db
+    .from("notifications")
+    .select("id,user_id,job_id,status,sent_at,dedup_key,error_message,provider_message_id,created_at,jobs(title,company_id)")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+
+  const rows = (data ?? []) as Array<
+    NotificationRow & {
+      jobs?: {
+        title?: string | null;
+        company_id?: string | null;
+      } | null;
+    }
+  >;
+
+  const companyIds = [...new Set(rows.map((row) => row.jobs?.company_id).filter((id): id is string => Boolean(id)))];
+  let companyNameById = new Map<string, string>();
+
+  if (companyIds.length > 0) {
+    const { data: companies, error: companyError } = await db.from("companies").select("id,name").in("id", companyIds);
+    if (companyError) throw companyError;
+    companyNameById = new Map((companies ?? []).map((company) => [company.id as string, company.name as string]));
+  }
+
+  return rows.map((row) => ({
+    id: row.id,
+    user_id: row.user_id,
+    job_id: row.job_id,
+    status: row.status,
+    sent_at: row.sent_at,
+    dedup_key: row.dedup_key,
+    error_message: row.error_message,
+    provider_message_id: row.provider_message_id,
+    created_at: row.created_at,
+    job_title: row.jobs?.title ?? null,
+    company_name: row.jobs?.company_id ? companyNameById.get(row.jobs.company_id) ?? null : null,
+  }));
 }
 
 export async function createNotification(notification: Partial<NotificationRow> & { user_id: string; job_id: string }) {

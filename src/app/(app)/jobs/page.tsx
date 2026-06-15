@@ -1,23 +1,16 @@
-import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/app-shell";
 import { JobPostedMeta } from "@/components/jobs/job-posted-meta";
-import { getAuthContext } from "@/lib/auth/session";
 import { listCompanies } from "@/lib/db/repositories/company-repo";
 import { listJobs } from "@/lib/db/repositories/job-repo";
 
 export default async function JobsPage() {
-  const { user, isAdmin: admin } = await getAuthContext();
   const jobs = await listJobs({ limit: 12 });
   const companies = await listCompanies(200);
   const companyById = new Map(companies.map((company) => [company.id, company.name]));
 
   return (
-    <AppShell
-      title="Jobs"
-      subtitle="Main discovery page with fast filtering and one-click apply."
-      userName={user?.user_metadata?.full_name}
-      userEmail={user?.email}
-      isAdmin={admin}
-    >
+    <>
+      <PageHeader title="Jobs" subtitle="Main discovery page with fast filtering and one-click apply." />
       <section className="card">
         <div className="grid grid-4">
           <input className="input" placeholder="Search role, skill, company..." />
@@ -50,9 +43,7 @@ export default async function JobsPage() {
         {jobs.length === 0 ? (
           <article className="card">
             <h3>No matching jobs yet.</h3>
-            <p className="muted">
-              This is the empty state for active filters. Adjust match score or location filters.
-            </p>
+            <p className="muted">This is the empty state for active filters. Adjust match score or location filters.</p>
           </article>
         ) : (
           jobs.map((job) => (
@@ -78,6 +69,6 @@ export default async function JobsPage() {
       <p style={{ marginTop: 12 }}>
         <span className="badge badge-dev">Under Development: advanced filters, sorting, and job detail drawer</span>
       </p>
-    </AppShell>
+    </>
   );
 }
