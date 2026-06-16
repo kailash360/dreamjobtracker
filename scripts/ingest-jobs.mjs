@@ -9,6 +9,7 @@ const SUPPORTED_PROVIDERS = new Set(["greenhouse", "lever", "ashby", "workday", 
 const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
 const CUSTOM_PROVIDER_MIN_DELAY_MS = 10_000;
 const CUSTOM_NEW_JOB_WINDOW_MS = 2 * 60 * 60 * 1000;
+const GOLDMAN_NEW_JOB_WINDOW_MS = 65 * 60 * 1000;
 const SHARED_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 
@@ -100,6 +101,25 @@ function isGoldmanSachsCustomCompany(company) {
   return adapterKey.includes("goldmansachs") || adapterKey.includes("goldman");
 }
 
+function isSliceCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("slice");
+}
+
+function isSwiggyCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("swiggy");
+}
+
+function getCustomNewJobWindowMs(company) {
+  if (isGoldmanSachsCustomCompany(company)) {
+    return GOLDMAN_NEW_JOB_WINDOW_MS;
+  }
+  return CUSTOM_NEW_JOB_WINDOW_MS;
+}
+
 function getBoardTokenFromUrl(careerUrl) {
   try {
     const parsed = new URL(careerUrl);
@@ -179,7 +199,7 @@ function toIsoOrNull(value) {
 async function upsertJobByNaturalKey(db, payload) {
   const { data: existing, error: existingError } = await db
     .from("jobs")
-    .select("id")
+    .select("id,ai_input_hash,normalization_status,embedding_status")
     .eq("company_id", payload.company_id)
     .eq("source_provider", payload.source_provider)
     .eq("external_job_id", payload.external_job_id)
@@ -187,9 +207,22 @@ async function upsertJobByNaturalKey(db, payload) {
   if (existingError) throw existingError;
 
   if (existing?.id) {
-    const { error: updateError } = await db.from("jobs").update(payload).eq("id", existing.id);
+    const sameAiInputHash =
+      Boolean(existing.ai_input_hash) &&
+      Boolean(payload.ai_input_hash) &&
+      existing.ai_input_hash === payload.ai_input_hash;
+    const updatePayload = { ...payload };
+    if (sameAiInputHash) {
+      delete updatePayload.normalization_status;
+      delete updatePayload.embedding_status;
+    }
+    const { error: updateError } = await db.from("jobs").update(updatePayload).eq("id", existing.id);
     if (updateError) throw updateError;
-    return { id: existing.id, isNew: false };
+    const shouldQueueAi =
+      !sameAiInputHash ||
+      existing.normalization_status !== "completed" ||
+      existing.embedding_status !== "completed";
+    return { id: existing.id, isNew: false, shouldQueueAi };
   }
 
   const { data: inserted, error: insertError } = await db.from("jobs").insert(payload).select("id").single();
@@ -197,16 +230,26 @@ async function upsertJobByNaturalKey(db, payload) {
     // Handle race conditions where another ingestion run inserted first.
     const { data: fallback, error: fallbackError } = await db
       .from("jobs")
-      .select("id")
+      .select("id,ai_input_hash,normalization_status,embedding_status")
       .eq("company_id", payload.company_id)
       .eq("source_provider", payload.source_provider)
       .eq("external_job_id", payload.external_job_id)
       .maybeSingle();
     if (fallbackError) throw fallbackError;
-    if (fallback?.id) return { id: fallback.id, isNew: false };
+    if (fallback?.id) {
+      const sameAiInputHash =
+        Boolean(fallback.ai_input_hash) &&
+        Boolean(payload.ai_input_hash) &&
+        fallback.ai_input_hash === payload.ai_input_hash;
+      const shouldQueueAi =
+        !sameAiInputHash ||
+        fallback.normalization_status !== "completed" ||
+        fallback.embedding_status !== "completed";
+      return { id: fallback.id, isNew: false, shouldQueueAi };
+    }
     throw insertError;
   }
-  return { id: inserted.id, isNew: true };
+  return { id: inserted.id, isNew: true, shouldQueueAi: true };
 }
 
 async function listSubscriberEmailsForCompany(db, companyId) {
@@ -576,32 +619,113 @@ function extractGoldmanRoleId(value) {
 async function fetchGoldmanSachsCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
-  const response = await fetch(careerUrl, {
+  const apiQuery = `
+    query GetRoles($searchQueryInput: RoleSearchQueryInput!) {
+      roleSearch(searchQueryInput: $searchQueryInput) {
+        totalCount
+        items {
+          roleId
+          jobTitle
+          jobFunction
+          division
+          lastPostedDate
+          descriptionHtml
+          locations {
+            city
+            country
+            state
+          }
+          externalSource {
+            sourceId
+          }
+        }
+      }
+    }
+  `;
+
+  const pageSize = 20;
+  const maxPages = 1;
+  const jobs = [];
+
+  for (let pageOffset = 0; pageOffset < maxPages; pageOffset += 1) {
+    const response = await fetch("https://api-higher.gs.com/gateway/api/v1/graphql", {
+      method: "POST",
+      headers: {
+        "user-agent": SHARED_USER_AGENT,
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        operationName: "GetRoles",
+        query: apiQuery,
+        variables: {
+          searchQueryInput: {
+            page: {
+              pageSize,
+              pageNumber: pageOffset,
+            },
+            sort: {
+              sortStrategy: "POSTED_DATE",
+              sortOrder: "DESC",
+            },
+            experiences: ["PROFESSIONAL", "EARLY_CAREER"],
+            filters: [],
+          },
+        },
+      }),
+    });
+    if (!response.ok) {
+      throw new Error(`Goldman Sachs API request failed (${response.status})`);
+    }
+
+    const payload = await response.json();
+    const gqlErrors = payload?.errors;
+    if (Array.isArray(gqlErrors) && gqlErrors.length > 0) {
+      const message = safeText(gqlErrors[0]?.message, "Unknown Goldman API error");
+      throw new Error(`Goldman Sachs API error: ${message}`);
+    }
+
+    const pageItems = payload?.data?.roleSearch?.items ?? [];
+    if (!Array.isArray(pageItems) || pageItems.length === 0) break;
+
+    for (const role of pageItems) {
+      const sourceId = safeText(role?.externalSource?.sourceId, "") || extractGoldmanRoleId(role?.roleId);
+      if (!sourceId) continue;
+      const applyUrl = absoluteUrlOrFallback(`/roles/${sourceId}`, careerUrl);
+      const primaryLocation = Array.isArray(role?.locations) ? role.locations.find((loc) => Boolean(loc?.city || loc?.country)) : null;
+      const location = [safeText(primaryLocation?.city, ""), safeText(primaryLocation?.state, ""), safeText(primaryLocation?.country, "")]
+        .filter(Boolean)
+        .join(", ");
+      jobs.push({
+        externalJobId: sourceId,
+        title: safeText(role?.jobTitle, "Untitled role"),
+        location: location || null,
+        description: safeText(role?.descriptionHtml, ""),
+        applyUrl,
+        postedAt: safeText(role?.lastPostedDate, null),
+        rawJson: {
+          roleId: role?.roleId ?? null,
+          sourceId,
+          jobFunction: role?.jobFunction ?? null,
+          division: role?.division ?? null,
+          parser: "goldman-graphql",
+        },
+      });
+    }
+
+    if (pageItems.length < pageSize) break;
+  }
+
+  if (jobs.length > 0) return jobs;
+
+  // Last-resort fallback: page HTML parsing.
+  const fallbackResponse = await fetch(careerUrl, {
     headers: { "user-agent": SHARED_USER_AGENT, accept: "text/html,application/json" },
   });
-  if (!response.ok) {
-    throw new Error(`Goldman Sachs custom request failed (${response.status})`);
+  if (!fallbackResponse.ok) {
+    throw new Error(`Goldman Sachs custom request failed (${fallbackResponse.status})`);
   }
-  const html = await response.text();
-
-  const roleMatches = [...html.matchAll(/["'](\/roles\/\d+)["']/gi)];
-  const rolePaths = [...new Set(roleMatches.map((match) => safeText(match[1], "")).filter(Boolean))];
-  if (rolePaths.length > 0) {
-    return rolePaths.map((rolePath) => {
-      const applyUrl = absoluteUrlOrFallback(rolePath, careerUrl);
-      const roleId = extractGoldmanRoleId(applyUrl);
-      return {
-        externalJobId: roleId ?? `goldmansachs-${crypto.createHash("sha1").update(applyUrl).digest("hex").slice(0, 16)}`,
-        title: roleId ? `Role ${roleId}` : "Untitled role",
-        location: null,
-        description: "",
-        applyUrl,
-        postedAt: null,
-        rawJson: { rolePath, roleId, parser: "goldman-role-link" },
-      };
-    });
-  }
-
+  const html = await fallbackResponse.text();
   const domJobs = extractJobsFromCareerDom(html, careerUrl, "goldmansachs-dom");
   return domJobs.map((job) => {
     const roleId = extractGoldmanRoleId(job.applyUrl) ?? extractGoldmanRoleId(job.externalJobId);
@@ -615,6 +739,137 @@ async function fetchGoldmanSachsCustomJobs(company) {
       },
     };
   });
+}
+
+function isSliceRoleUrl(url, listingUrl) {
+  const safeUrl = safeText(url, "");
+  if (!safeUrl) return false;
+  const normalizedListing = safeText(listingUrl, "").replace(/\/+$/, "");
+  if (safeUrl.replace(/\/+$/, "") === normalizedListing) return false;
+  return /slice\.bank\.in/i.test(safeUrl) && /\/careers\/open-positions/i.test(safeUrl);
+}
+
+async function fetchSliceCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const response = await fetch(careerUrl, {
+    headers: { "user-agent": SHARED_USER_AGENT, accept: "text/html,application/json" },
+  });
+  if (!response.ok) {
+    throw new Error(`Slice custom request failed (${response.status})`);
+  }
+  const html = await response.text();
+
+  const jobs = [];
+  const anchorMatches = [...html.matchAll(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+  for (const [, href, anchorBody] of anchorMatches) {
+    const applyUrl = absoluteUrlOrFallback(href, careerUrl);
+    if (!isSliceRoleUrl(applyUrl, careerUrl)) continue;
+    const rawTitle = anchorBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const titleCandidate = rawTitle.replace(/click to view.*/i, "").trim();
+    const title =
+      safeText(titleCandidate, "") ||
+      safeText(/title=["']([^"']+)["']/i.exec(anchorBody)?.[1], "") ||
+      "Untitled role";
+    const pathPart = /\/careers\/open-positions\/([^/?#]+)/i.exec(applyUrl)?.[1];
+    const externalJobId =
+      pathPart ||
+      `slice-${crypto.createHash("sha1").update(`${title}|${applyUrl}`).digest("hex").slice(0, 16)}`;
+    jobs.push({
+      externalJobId,
+      title,
+      location: null,
+      description: "",
+      applyUrl,
+      postedAt: null,
+      rawJson: { href: applyUrl, title, parser: "slice-anchor" },
+    });
+  }
+
+  if (jobs.length > 0) {
+    const dedup = new Map();
+    for (const job of jobs) {
+      if (!dedup.has(job.externalJobId)) dedup.set(job.externalJobId, job);
+    }
+    return [...dedup.values()];
+  }
+
+  return extractJobsFromCareerDom(html, careerUrl, "slice-dom");
+}
+
+async function fetchSwiggyCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const response = await fetch("https://swiggy.mynexthire.com/employer/careers/reqlist/get", {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/plain, */*",
+      "content-type": "application/json",
+      origin: "https://swiggy.mynexthire.com",
+      "user-agent": SHARED_USER_AGENT,
+    },
+    body: JSON.stringify({
+      source: "careers",
+      code: "",
+      filterByBuId: -1,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Swiggy custom request failed (${response.status})`);
+  }
+  const payload = await response.json();
+  const list = Array.isArray(payload?.reqDetailsBOList) ? payload.reqDetailsBOList : [];
+  return list
+    .map((item) => {
+      const reqId = item?.reqId != null ? String(item.reqId).trim() : "";
+      if (!reqId) return null;
+      const title = safeText(item?.reqTitle, "Untitled role");
+      const location = safeText(item?.location || item?.locationAddress, null);
+      const description = safeText(item?.jdDisplay, "");
+      const applyUrl = `${careerUrl.replace(/\/+$/, "")}?jobId=${encodeURIComponent(reqId)}`;
+      const postedAt = toIsoOrNull(item?.approvedOn);
+      return {
+        externalJobId: reqId,
+        title,
+        location,
+        description,
+        applyUrl,
+        postedAt,
+        rawJson: {
+          reqId,
+          buName: item?.buName ?? null,
+          roleName: item?.roleName ?? null,
+          employmentType: item?.employmentType ?? null,
+          location: item?.location ?? null,
+          parser: "swiggy-api",
+        },
+      };
+    })
+    .filter(Boolean);
+}
+
+async function fetchSwiggyJobDetail(reqId) {
+  const safeReqId = Number(reqId);
+  if (!Number.isFinite(safeReqId) || safeReqId <= 0) return null;
+  const response = await fetch("https://swiggy.prod.us1.mynexthire.io/d17/careers/requisition/object", {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/plain, */*",
+      "content-type": "application/json;charset=UTF-8",
+      origin: "https://swiggy.mynexthire.com",
+      referer: "https://swiggy.mynexthire.com/",
+      "user-agent": SHARED_USER_AGENT,
+    },
+    body: JSON.stringify({
+      source: "careers",
+      id: "",
+      code: "",
+      reqId: safeReqId,
+    }),
+  });
+  if (!response.ok) return null;
+  const payload = await response.json();
+  return payload?.data?.reqDetailsBO ?? null;
 }
 
 async function fetchGenericCustomJobs(company) {
@@ -648,6 +903,12 @@ function resolveCustomAdapter(company) {
   }
   if (adapterKey.includes("goldmansachs") || adapterKey.includes("goldman")) {
     return fetchGoldmanSachsCustomJobs;
+  }
+  if (adapterKey.includes("slice")) {
+    return fetchSliceCustomJobs;
+  }
+  if (adapterKey.includes("swiggy")) {
+    return fetchSwiggyCustomJobs;
   }
   return fetchGenericCustomJobs;
 }
@@ -713,7 +974,7 @@ async function filterCustomJobsForIngestion(db, company, providerType, jobs) {
     .in("external_job_id", allIds);
   if (existingError) throw existingError;
   const existingSet = new Set((existingRows ?? []).map((row) => row.external_job_id).filter(Boolean));
-  const cutoffMs = Date.now() - CUSTOM_NEW_JOB_WINDOW_MS;
+  const cutoffMs = Date.now() - getCustomNewJobWindowMs(company);
 
   return enriched.filter((job) => {
     if (existingSet.has(job.externalJobId)) return false;
@@ -848,7 +1109,14 @@ export async function runIngestionJob() {
         providerType === "custom"
           ? await filterCustomJobsForIngestion(db, company, providerType, jobs)
           : jobs.filter((job) => isWithinLookback(job.postedAt, lookbackStartMs));
-      if (providerType === "custom" && (isUberCustomCompany(company) || isGoldmanSachsCustomCompany(company))) {
+      if (
+        providerType === "custom" &&
+        (
+          isUberCustomCompany(company) ||
+          isGoldmanSachsCustomCompany(company) ||
+          isSliceCustomCompany(company)
+        )
+      ) {
         recentJobs = await Promise.all(
           recentJobs.map(async (job) => {
             const detailHtml = await fetchDetailHtml(job.applyUrl);
@@ -864,11 +1132,35 @@ export async function runIngestionJob() {
           }),
         );
       }
+      if (providerType === "custom" && isSwiggyCustomCompany(company)) {
+        recentJobs = await Promise.all(
+          recentJobs.map(async (job) => {
+            const detail = await fetchSwiggyJobDetail(job.externalJobId);
+            if (!detail) return job;
+            const detailDescription = safeText(detail?.jdDisplay, "");
+            const detailTitle = safeText(detail?.reqTitle, "");
+            const detailPostedAt = toIsoOrNull(detail?.approvedOn);
+            return {
+              ...job,
+              title: detailTitle || job.title,
+              description: detailDescription || job.description,
+              postedAt: detailPostedAt || job.postedAt,
+              rawJson: {
+                ...(job.rawJson ?? {}),
+                detail_fetch: "swiggy-api",
+              },
+            };
+          }),
+        );
+      }
       let companyUpserted = 0;
       let companyNewJobs = 0;
 
       for (const job of recentJobs) {
         const rawHtml = typeof job.description === "string" ? job.description : "";
+        const aiInputHash = rawHtml
+          ? crypto.createHash("sha256").update(rawHtml).digest("hex")
+          : null;
         const payload = {
           company_id: company.id,
           title: safeText(job.title, "Untitled role"),
@@ -883,16 +1175,19 @@ export async function runIngestionJob() {
           status: "active",
           normalization_status: "pending",
           embedding_status: "pending",
+          ai_input_hash: aiInputHash,
           updated_at: new Date().toISOString(),
         };
 
         const writeResult = await upsertJobByNaturalKey(db, payload);
 
-        aiPipelineQueue.push({
-          jobId: writeResult.id,
-          description: rawHtml,
-          companyName: company.name,
-        });
+        if (writeResult.shouldQueueAi) {
+          aiPipelineQueue.push({
+            jobId: writeResult.id,
+            description: rawHtml,
+            companyName: company.name,
+          });
+        }
 
         companyUpserted += 1;
         if (writeResult.isNew) {

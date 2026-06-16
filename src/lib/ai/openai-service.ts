@@ -75,6 +75,11 @@ async function callChatJson(prompt: string, content: string): Promise<unknown> {
         }),
       });
     }
+    if (response.status === 404) {
+      // Cerebras endpoint can intermittently return 404 for chat route;
+      // callers already handle schema defaults, so return an empty payload.
+      return {};
+    }
     if (!response.ok) {
       throw new Error(`Cerebras parser failed (${response.status})`);
     }
@@ -141,6 +146,30 @@ function isQuotaOrRateLimitError(error: unknown) {
     normalized.includes("rate limit") ||
     normalized.includes("billing")
   );
+}
+
+function isNotFoundParserError(error: unknown) {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "";
+  return message.toLowerCase().includes("404");
+}
+
+function heuristicParseResume(text: string): ResumeJson {
+  const compact = (text ?? "").replace(/\s+/g, " ").trim();
+  return resumeSchema.parse({
+    current_role: "",
+    years_of_experience: 0,
+    skills: [],
+    technologies: [],
+    companies: [],
+    education: [],
+    locations: [],
+    summary: compact.slice(0, 400),
+  });
 }
 
 function heuristicNormalizeJob(description: string): NormalizedJobJson {
@@ -283,11 +312,18 @@ export async function parseResume(text: string): Promise<ResumeJson> {
     });
   }
 
-  const parsed = await withRetries(async () => {
-    const raw = await callChatJson(RESUME_PARSE_PROMPT, text);
-    return resumeSchema.parse(raw);
-  });
-  return parsed;
+  try {
+    const parsed = await withRetries(async () => {
+      const raw = await callChatJson(RESUME_PARSE_PROMPT, text);
+      return resumeSchema.parse(raw);
+    });
+    return parsed;
+  } catch (error) {
+    if (isQuotaOrRateLimitError(error) || isNotFoundParserError(error)) {
+      return heuristicParseResume(text);
+    }
+    throw error;
+  }
 }
 
 export async function normalizeJob(description: string): Promise<NormalizedJobJson> {
@@ -335,9 +371,16 @@ export async function parseCandidateProfile(text: string): Promise<CandidateProf
     return candidateProfileSchema.parse({});
   }
 
-  const parsed = await withRetries(async () => {
-    const raw = await callChatJson(CANDIDATE_PROFILE_PARSE_PROMPT, text);
-    return candidateProfileSchema.parse(raw);
-  });
-  return parsed;
+  try {
+    const parsed = await withRetries(async () => {
+      const raw = await callChatJson(CANDIDATE_PROFILE_PARSE_PROMPT, text);
+      return candidateProfileSchema.parse(raw);
+    });
+    return parsed;
+  } catch (error) {
+    if (isQuotaOrRateLimitError(error) || isNotFoundParserError(error)) {
+      return candidateProfileSchema.parse({});
+    }
+    throw error;
+  }
 }

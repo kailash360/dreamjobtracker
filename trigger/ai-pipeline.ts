@@ -1,4 +1,5 @@
 import { logger, task, tasks } from "@trigger.dev/sdk";
+import crypto from "node:crypto";
 import { parseCandidateProfile, parseResume, normalizeJob } from "../src/lib/ai/openai-service";
 import { getDbClientOrThrow } from "../src/lib/db/client";
 import { getProfileByUserId, upsertProfile } from "../src/lib/db/repositories/profile-repo";
@@ -239,6 +240,26 @@ export const processJobAiTask = task({
   id: "process-job-ai-task",
   retry: { maxAttempts: 3 },
   run: async (payload: { jobId: string; description: string }) => {
+    const db = getDbClientOrThrow();
+    const aiInputHash = payload.description
+      ? crypto.createHash("sha256").update(payload.description).digest("hex")
+      : null;
+    if (aiInputHash) {
+      const { data: jobRow } = await db
+        .from("jobs")
+        .select("ai_input_hash,normalization_status,embedding_status")
+        .eq("id", payload.jobId)
+        .maybeSingle();
+      const isCachedComplete =
+        jobRow?.ai_input_hash === aiInputHash &&
+        jobRow?.normalization_status === "completed" &&
+        jobRow?.embedding_status === "completed";
+      if (isCachedComplete) {
+        await writeSystemLog("job_ai_cache_hit", { jobId: payload.jobId }, "job", payload.jobId);
+        await tasks.trigger("match-users-for-job-task", { jobId: payload.jobId });
+        return { success: true, cacheHit: true };
+      }
+    }
     const cleanResult = await tasks.triggerAndWait<typeof cleanJobContentTask>(cleanJobContentTask.id, {
       jobId: payload.jobId,
       rawHtml: payload.description,
@@ -260,6 +281,16 @@ export const processJobAiTask = task({
     });
     if (!embeddingResult.ok) {
       throw new Error(getTaskErrorMessage(embeddingResult.error));
+    }
+
+    if (aiInputHash) {
+      await db
+        .from("jobs")
+        .update({
+          ai_input_hash: aiInputHash,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", payload.jobId);
     }
 
     await tasks.trigger("match-users-for-job-task", { jobId: payload.jobId });

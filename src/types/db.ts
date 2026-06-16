@@ -51,6 +51,7 @@ export interface JobRow {
   posted_at: string | null;
   raw_json: Json | null;
   normalized_json: Json | null;
+  ai_input_hash?: string | null;
   external_job_id: string | null;
   source_provider: string | null;
   status: string;

@@ -39,6 +39,88 @@ function isRemoteLocation(input: string) {
   return value.includes("remote") || value.includes("anywhere");
 }
 
+function normalizeLocationToken(input: string) {
+  return input
+    .toLowerCase()
+    .replace(/\bbangalore\b/g, "bengaluru")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function dedupeNonEmpty(values: string[]) {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function hasLocationOverlap(candidateLocations: string[], jobLocations: string[]) {
+  const normalizedCandidates = dedupeNonEmpty(candidateLocations.map(normalizeLocationToken));
+  const normalizedJobs = dedupeNonEmpty(jobLocations.map(normalizeLocationToken));
+  for (const candidateLocation of normalizedCandidates) {
+    for (const jobLocation of normalizedJobs) {
+      if (!candidateLocation || !jobLocation) continue;
+      if (
+        candidateLocation === jobLocation ||
+        candidateLocation.includes(jobLocation) ||
+        jobLocation.includes(candidateLocation)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function normalizeTextToken(input: string) {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function toTokenSet(input: string) {
+  return new Set(
+    normalizeTextToken(input)
+      .split(" ")
+      .map((token) => token.trim())
+      .filter((token) => token.length >= 2),
+  );
+}
+
+function chooseJobRoleSignal(jobRole: string, normalizedTitle: string, jobTitle: string) {
+  const candidates = [jobRole, normalizedTitle, jobTitle].map((item) => item.trim()).filter(Boolean);
+  for (const candidate of candidates) {
+    if (candidate.length <= 120) return candidate;
+  }
+  return candidates[0] ?? "";
+}
+
+function computeRoleScore(roleSignal: string[], jobRoleSignal: string) {
+  if (!jobRoleSignal) return 0;
+  const normalizedJobRole = normalizeTextToken(jobRoleSignal);
+  for (const role of roleSignal) {
+    const normalizedCandidateRole = normalizeTextToken(role);
+    if (!normalizedCandidateRole) continue;
+    if (normalizedCandidateRole === normalizedJobRole) return 20;
+    if (
+      normalizedCandidateRole.includes(normalizedJobRole) ||
+      normalizedJobRole.includes(normalizedCandidateRole)
+    ) {
+      return 15;
+    }
+    const candidateTokens = toTokenSet(normalizedCandidateRole);
+    const jobTokens = toTokenSet(normalizedJobRole);
+    if (candidateTokens.size === 0 || jobTokens.size === 0) continue;
+    let overlap = 0;
+    for (const token of candidateTokens) {
+      if (jobTokens.has(token)) overlap += 1;
+    }
+    const overlapRatio = overlap / Math.max(1, Math.min(candidateTokens.size, jobTokens.size));
+    if (overlapRatio >= 0.6) return 12;
+  }
+  return 0;
+}
+
 export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
   const db = getDbClientOrThrow();
   const retriever = new CompanySubscribersRetriever();
@@ -49,7 +131,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
   try {
   const { data: jobRow, error: jobError } = await db
     .from("jobs")
-    .select("id,company_id,title,apply_url,normalized_json")
+    .select("id,company_id,title,apply_url,location,normalized_json")
     .eq("id", jobId)
     .maybeSingle();
   if (jobError) throw jobError;
@@ -93,10 +175,16 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
     const candidateProfile = candidateProfileSchema.parse((profileRow.candidate_profile_json ?? {}) as Record<string, unknown>);
     const resumeEmbedding = parseEmbedding(profileEmbeddingRow.embedding);
     const cosine = similarityService.cosineSimilarity(resumeEmbedding, jobEmbedding);
-    const semanticSimilarity = Math.max(0, Math.min(1, cosine));
+    const semanticSimilarity = Number.isFinite(cosine) ? Math.max(0, Math.min(1, cosine)) : 0;
 
-    const requiredSkills = normalizedJob.required_skills ?? [];
-    const candidateSkills = [...(candidateProfile.skills ?? []), ...(candidateProfile.technologies ?? [])];
+    const requiredSkills = dedupeNonEmpty([...(normalizedJob.required_skills ?? []), ...(normalizedJob.technologies ?? [])]);
+    const candidateSkills = dedupeNonEmpty([
+      ...(profileRow?.skills ?? []),
+      ...(resume.skills ?? []),
+      ...(resume.technologies ?? []),
+      ...(candidateProfile.skills ?? []),
+      ...(candidateProfile.technologies ?? []),
+    ]);
     const matchedSkills = countOverlap(candidateSkills, requiredSkills);
     const skillScore =
       requiredSkills.length === 0
@@ -104,19 +192,18 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
         : Math.round((matchedSkills / requiredSkills.length) * 30);
 
     const preferredRoles = [...(profileRow?.preferred_roles ?? []), ...(candidateProfile.preferred_roles ?? [])];
-    const roleSignal = [...preferredRoles, candidateProfile.current_role ?? resume.current_role ?? ""].filter(Boolean);
-    const normalizedRole = (normalizedJob.role ?? "").trim().toLowerCase();
-    const roleScore =
-      !normalizedRole
-        ? 0
-        : roleSignal.some((role) => role.toLowerCase() === normalizedRole)
-        ? 20
-        : roleSignal.some((role) => role.toLowerCase().includes(normalizedRole))
-          ? 15
-          : 0;
+    const roleSignal = dedupeNonEmpty([
+      ...preferredRoles,
+      candidateProfile.current_role ?? "",
+      profileRow?.current_role ?? "",
+      resume.current_role ?? "",
+    ]);
+    const jobRoleSignal = chooseJobRoleSignal(normalizedJob.role ?? "", normalizedJob.title ?? "", jobRow.title ?? "");
+    const roleScore = computeRoleScore(roleSignal, jobRoleSignal);
 
     const requiredExperience = normalizedJob.experience_required ?? 0;
-    const userExperience = candidateProfile.years_of_experience ?? resume.years_of_experience ?? 0;
+    const userExperience =
+      candidateProfile.years_of_experience ?? profileRow?.years_of_experience ?? resume.years_of_experience ?? 0;
     const experienceScore =
       requiredExperience <= 0
         ? 0
@@ -124,14 +211,18 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
           ? 15
           : Math.max(0, Math.round((userExperience / requiredExperience) * 15));
 
-    const jobLocations = normalizedJob.locations ?? [];
+    const jobLocations = dedupeNonEmpty([
+      ...(normalizedJob.locations ?? []),
+      normalizedJob.location ?? "",
+      jobRow.location ?? "",
+    ]);
     const resumeLocations = [
       ...(resume.locations ?? []),
       ...(profileRow?.preferred_locations ?? []),
       ...(candidateProfile.preferred_locations ?? []),
     ];
     const locationScore =
-      jobLocations.some(isRemoteLocation) || countOverlap(resumeLocations, jobLocations) > 0
+      jobLocations.some(isRemoteLocation) || hasLocationOverlap(resumeLocations, jobLocations)
         ? 10
         : 0;
 
