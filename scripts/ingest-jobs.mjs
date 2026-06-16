@@ -136,6 +136,12 @@ function isGoogleCustomCompany(company) {
   return adapterKey.includes("google");
 }
 
+function isIntuitCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("intuit");
+}
+
 function getCustomNewJobWindowMs() {
   return CUSTOM_NEW_JOB_WINDOW_MS;
 }
@@ -1374,6 +1380,122 @@ async function fetchGoogleCustomJobs(company) {
   return enrichedJobs;
 }
 
+async function fetchIntuitCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const root = "https://jobs.intuit.com";
+  const listingEndpoint = new URL(careerUrl);
+  const jobsById = new Map();
+
+  // Preferred path: parse HTML snippets from listing endpoint pages.
+  for (const page of [1]) {
+    const pageUrl = new URL(listingEndpoint.toString());
+    pageUrl.searchParams.set("CurrentPage", String(page));
+    pageUrl.searchParams.set("RecordsPerPage", "25");
+    try {
+      const response = await fetch(pageUrl.toString(), {
+        headers: {
+          "user-agent": SHARED_USER_AGENT,
+          accept: "application/json, text/javascript, */*; q=0.01",
+          "x-requested-with": "XMLHttpRequest",
+          referer: "https://jobs.intuit.com/search-jobs",
+        },
+      });
+      if (!response.ok) continue;
+      const payload = await response.json();
+      const resultHtml = safeText(payload?.results, "");
+      if (!resultHtml) continue;
+
+      const links = [...resultHtml.matchAll(/href="([^"]*\/job\/[^"]+)"/gi)];
+      for (const [, href] of links) {
+        const applyUrl = absoluteUrlOrFallback(href, root);
+        const externalId =
+          /\/job\/[^/]+\/[^/]+\/\d+\/(\d+)/i.exec(applyUrl)?.[1] ??
+          /\/job\/([^/?#]+)/i.exec(applyUrl)?.[1] ??
+          null;
+        if (!externalId || jobsById.has(externalId)) continue;
+        const title = safeText(
+          /aria-label="([^"]+)"/i.exec(resultHtml)?.[1] ??
+            />([^<]+)<\/a>/i.exec(resultHtml)?.[1] ??
+            "",
+          "Untitled role",
+        );
+        jobsById.set(externalId, {
+          externalJobId: externalId,
+          title,
+          location: null,
+          description: "",
+          applyUrl,
+          postedAt: null,
+          rawJson: { parser: "intuit-results-endpoint", page },
+        });
+      }
+    } catch {
+      // Continue fallback strategy.
+    }
+  }
+
+  // Fallback: scrape /search-jobs for role links when results API is empty.
+  if (jobsById.size === 0) {
+    const searchPageResponse = await fetch("https://jobs.intuit.com/search-jobs", {
+      headers: {
+        "user-agent": SHARED_USER_AGENT,
+        accept: "text/html,application/xhtml+xml",
+      },
+    });
+    if (!searchPageResponse.ok) {
+      throw new Error(`Intuit custom request failed (${searchPageResponse.status})`);
+    }
+    const html = await searchPageResponse.text();
+    for (const [, href] of html.matchAll(/href="([^"]*\/job\/[^"]+)"/gi)) {
+      const applyUrl = absoluteUrlOrFallback(href, root);
+      const externalId =
+        /\/job\/[^/]+\/[^/]+\/\d+\/(\d+)/i.exec(applyUrl)?.[1] ??
+        /\/job\/([^/?#]+)/i.exec(applyUrl)?.[1] ??
+        null;
+      if (!externalId || jobsById.has(externalId)) continue;
+      jobsById.set(externalId, {
+        externalJobId: externalId,
+        title: safeText(
+          /\/job\/[^/]+\/([^/]+)\//i.exec(applyUrl)?.[1]?.replace(/-/g, " "),
+          "Untitled role",
+        ),
+        location: null,
+        description: "",
+        applyUrl,
+        postedAt: null,
+        rawJson: { parser: "intuit-search-page" },
+      });
+    }
+  }
+
+  const listingJobs = [...jobsById.values()];
+
+  // Detail enrichment for full descriptions.
+  const enriched = await Promise.all(
+    listingJobs.map(async (job) => {
+      const detailHtml = await fetchDetailHtml(job.applyUrl);
+      if (!detailHtml.trim()) return job;
+
+      const titleMatch = /<meta[^>]*property="og:title"[^>]*content="([^"]+)"/i.exec(detailHtml);
+      const locationMatch = /<meta[^>]*property="og:description"[^>]*content="([^"]+)"/i.exec(detailHtml);
+
+      return {
+        ...job,
+        title: safeText(titleMatch?.[1], "") || job.title,
+        location: safeText(locationMatch?.[1], "") || job.location,
+        description: detailHtml,
+        rawJson: {
+          ...(job.rawJson ?? {}),
+          detail_fetch: "success",
+        },
+      };
+    }),
+  );
+
+  return enriched;
+}
+
 async function fetchGenericCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -1423,6 +1545,9 @@ function resolveCustomAdapter(company) {
   }
   if (adapterKey.includes("google")) {
     return fetchGoogleCustomJobs;
+  }
+  if (adapterKey.includes("intuit")) {
+    return fetchIntuitCustomJobs;
   }
   return fetchGenericCustomJobs;
 }
