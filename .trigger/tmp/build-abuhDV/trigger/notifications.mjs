@@ -30,7 +30,7 @@ function guessTimeZoneFromPreferredLocations(preferredLocations) {
   if (!Array.isArray(preferredLocations) || preferredLocations.length === 0) {
     return "UTC";
   }
-  const location = String(preferredLocations[0] ?? "").toLowerCase();
+  const location = preferredLocations.map((entry) => String(entry ?? "").toLowerCase()).join(" | ");
   const cityToTimezone = {
     bangalore: "Asia/Kolkata",
     bengaluru: "Asia/Kolkata",
@@ -66,8 +66,14 @@ __name(guessTimeZoneFromPreferredLocations, "guessTimeZoneFromPreferredLocations
 function formatRecipientLocalTimestamp(timestampIso, timezone) {
   try {
     return new Intl.DateTimeFormat("en-US", {
-      dateStyle: "medium",
-      timeStyle: "short",
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+      weekday: "short",
       timeZone: timezone,
       timeZoneName: "short"
     }).format(new Date(timestampIso));
@@ -76,13 +82,26 @@ function formatRecipientLocalTimestamp(timestampIso, timezone) {
   }
 }
 __name(formatRecipientLocalTimestamp, "formatRecipientLocalTimestamp");
-function formatMetricBreakdown(scoreBreakdown) {
+function toNumber(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+__name(toNumber, "toNumber");
+function formatMetricBreakdown(match) {
+  const scoreBreakdown = match?.score_breakdown;
   const breakdown = scoreBreakdown && typeof scoreBreakdown === "object" ? scoreBreakdown : {};
-  const skillScore = typeof breakdown.skillScore === "number" ? breakdown.skillScore : null;
-  const roleScore = typeof breakdown.roleScore === "number" ? breakdown.roleScore : null;
-  const experienceScore = typeof breakdown.experienceScore === "number" ? breakdown.experienceScore : null;
-  const locationScore = typeof breakdown.locationScore === "number" ? breakdown.locationScore : null;
-  const semanticScore = typeof breakdown.semanticScore === "number" ? breakdown.semanticScore : null;
+  const skillScore = toNumber(match?.skill_score) ?? toNumber(breakdown.skillScore);
+  const roleScore = toNumber(match?.role_score) ?? toNumber(breakdown.roleScore);
+  const experienceScore = toNumber(match?.experience_score) ?? toNumber(breakdown.experienceScore);
+  const locationScore = toNumber(match?.location_score) ?? toNumber(breakdown.locationScore);
+  const semanticScore = toNumber(breakdown.semanticScore) ?? (() => {
+    const semantic = toNumber(match?.semantic_similarity);
+    return semantic == null ? null : Math.round(semantic * 25);
+  })();
   return [
     "Score Breakdown (Weighted):",
     `- Skill Match (30%): ${skillScore ?? "N/A"}/30`,
@@ -127,24 +146,33 @@ async function runNotificationDispatch() {
       const { data: user } = await supabase.from("users").select("email").eq("id", notification.user_id).maybeSingle();
       const { data: profile } = await supabase.from("profiles").select("preferred_locations").eq("user_id", notification.user_id).maybeSingle();
       const { data: job } = await supabase.from("jobs").select("title,apply_url,company_id").eq("id", notification.job_id).maybeSingle();
-      const { data: match } = await supabase.from("job_matches").select("score,explanation,semantic_similarity,embedding_similarity,score_breakdown").eq("user_id", notification.user_id).eq("job_id", notification.job_id).maybeSingle();
+      const { data: match } = await supabase.from("job_matches").select(
+        "score,match_score,explanation,semantic_similarity,embedding_similarity,skill_score,role_score,experience_score,location_score,score_breakdown"
+      ).eq("user_id", notification.user_id).eq("job_id", notification.job_id).maybeSingle();
       if (!user?.email || !job?.title || !job?.apply_url) {
         await supabase.from("notifications").update({ status: "failed", error_message: "Missing user/job data" }).eq("id", notification.id);
         continue;
       }
-      const similarityPercent = typeof match?.semantic_similarity === "number" ? Math.round(match.semantic_similarity * 100) : typeof match?.embedding_similarity === "number" ? match.embedding_similarity : null;
+      const semanticSimilarity = toNumber(match?.semantic_similarity);
+      const similarityPercent = semanticSimilarity != null ? Math.round(semanticSimilarity * 100) : toNumber(match?.embedding_similarity);
+      const matchScore = toNumber(match?.match_score) ?? toNumber(match?.score) ?? [
+        toNumber(match?.skill_score),
+        toNumber(match?.role_score),
+        toNumber(match?.experience_score),
+        toNumber(match?.location_score)
+      ].reduce((sum, value) => sum + (value ?? 0), 0);
       const recipientTimezone = guessTimeZoneFromPreferredLocations(profile?.preferred_locations);
-      const recipientLocalTimestamp = formatRecipientLocalTimestamp(notification.created_at ?? (/* @__PURE__ */ new Date()).toISOString(), recipientTimezone);
-      const metricBreakdown = formatMetricBreakdown(match?.score_breakdown);
+      const recipientLocalTimestamp = formatRecipientLocalTimestamp((/* @__PURE__ */ new Date()).toISOString(), recipientTimezone);
+      const metricBreakdown = formatMetricBreakdown(match);
       if (transporter) {
         const emailResult = await transporter.sendMail({
           from: smtpFrom,
           to: user.email,
           subject: `New Match: ${job.title}`,
           text: `Role: ${job.title}
-Match Score: ${match?.score ?? "N/A"}
+Match Score: ${matchScore != null ? Math.round(matchScore) : "N/A"}
 Similarity: ${similarityPercent != null ? `${similarityPercent}%` : "N/A"}
-Sent At (Your Time): ${recipientLocalTimestamp}
+Sent At (Your Time - ${recipientTimezone}): ${recipientLocalTimestamp}
 ${metricBreakdown}
 Explanation: ${match?.explanation ?? "A new opportunity matched your profile."}
 Apply: ${job.apply_url}`
