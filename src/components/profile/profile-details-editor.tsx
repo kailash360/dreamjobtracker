@@ -123,7 +123,7 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
 
   return (
     <>
-      <section style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+      <section className="actions-row" style={{ justifyContent: "flex-end", marginBottom: 12 }}>
         <button className="btn btn-secondary" type="button" onClick={openModal}>
           Edit Details
         </button>
@@ -144,27 +144,16 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
           <p className="muted">{locationsLabel}</p>
         </article>
       </section>
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card mt-16">
         <h3>Work Mode Preference</h3>
         <p className="muted">{workModesLabel}</p>
       </section>
 
       {isOpen ? (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.45)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 60,
-            padding: 16,
-          }}
-        >
-          <div className="card" style={{ width: "min(760px, 96vw)", maxHeight: "90vh", overflowY: "auto" }}>
+        <div className="modal-overlay">
+          <div className="card modal-card" style={{ width: "min(760px, 96vw)", maxHeight: "90vh" }}>
             <h3 style={{ marginTop: 0 }}>Edit Profile</h3>
-            <div style={{ display: "grid", gap: 8 }}>
+            <div className="form-grid">
               <label htmlFor="profile-full-name">Full Name</label>
               <input
                 id="profile-full-name"
@@ -223,7 +212,7 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
               />
 
               <label>Preferred Locations</label>
-              <div className="card" style={{ display: "grid", gap: 6 }}>
+              <div className="card form-grid">
                 {optionSets.locations.map((location) => (
                   <label key={location.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <input
@@ -237,7 +226,7 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
               </div>
 
               <label>Preferred Work Modes</label>
-              <div className="card" style={{ display: "grid", gap: 6 }}>
+              <div className="card form-grid">
                 {optionSets.workModes.map((mode) => (
                   <label key={mode.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <input
@@ -253,7 +242,7 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
 
             {error ? <p className="badge badge-red">{error}</p> : null}
 
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <div className="actions-row" style={{ marginTop: 12 }}>
               <button className="btn btn-primary" type="button" onClick={saveProfile} disabled={isSaving}>
                 {isSaving ? "Saving..." : "Save"}
               </button>

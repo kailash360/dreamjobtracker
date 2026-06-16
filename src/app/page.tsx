@@ -22,7 +22,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   return (
     <main className="login-shell">
       <section className="card login-card">
-        <h1 style={{ margin: 0, fontSize: 48 }}>DreamJobTracker</h1>
+        <h1 className="hero-title" style={{ margin: 0 }}>DreamJobTracker</h1>
         <p className="muted">Track opportunities at dream companies before everyone else.</p>
         <Link className="btn btn-primary" href="/login">
           Get Started

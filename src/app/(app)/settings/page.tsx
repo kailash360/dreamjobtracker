@@ -10,7 +10,7 @@ export default async function SettingsPage() {
       <PageHeader title="Settings" subtitle="Configure alert behavior and minimum match score threshold." />
       <section className="card">
         <h3>Notification Settings</h3>
-        <div className="grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 12 }}>
+        <div className="grid form-grid-2" style={{ marginTop: 12 }}>
           <button className="btn btn-primary" type="button">
             Email Alerts Enabled
           </button>

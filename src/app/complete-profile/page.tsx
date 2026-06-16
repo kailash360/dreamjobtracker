@@ -16,9 +16,9 @@ export default async function CompleteProfilePage() {
     <main className="login-shell">
       <section className="card login-card">
         <p className="logo">DreamJobTracker</p>
-        <h1 style={{ marginTop: 0, fontSize: 32 }}>Complete your profile</h1>
+        <h1 className="hero-title">Complete your profile</h1>
         <p className="muted">This helps us score jobs accurately for your goals.</p>
-        <form action={saveProfile} style={{ display: "grid", gap: 8, marginTop: 12 }}>
+        <form action={saveProfile} className="form-grid" style={{ marginTop: 12 }}>
           <label htmlFor="fullName">Full Name</label>
           <input
             id="fullName"

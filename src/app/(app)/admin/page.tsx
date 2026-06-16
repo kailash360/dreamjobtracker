@@ -40,7 +40,7 @@ export default async function AdminPage() {
         </article>
       </section>
 
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card mt-16">
         <h3>Connector Health</h3>
         <div className="grid grid-3">
           <article className="card">
@@ -67,7 +67,7 @@ export default async function AdminPage() {
         </div>
       </section>
 
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card mt-16">
         <h3>AI Processing</h3>
         <div className="grid grid-3">
           <article className="card">
@@ -96,10 +96,10 @@ export default async function AdminPage() {
           </article>
         </div>
       </section>
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card mt-16">
         <h3>Add Company</h3>
         <p className="muted">Add a company source for job ingestion.</p>
-        <form action={createCompanyFromAdmin} style={{ display: "grid", gap: 8, maxWidth: 520 }}>
+        <form action={createCompanyFromAdmin} className="form-grid" style={{ maxWidth: 520 }}>
           <label htmlFor="companyName">Company Name</label>
           <input id="companyName" className="input" name="name" type="text" required placeholder="e.g. Precisely" />
           <label htmlFor="companyCareerUrl">Career Site URL</label>
@@ -143,10 +143,10 @@ export default async function AdminPage() {
 
       <CompanyManager initialCompanies={companies} />
 
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card mt-16">
         <h3>Feature Flags</h3>
         <p className="muted">{flags.length} flags configured.</p>
-        <div style={{ display: "flex", gap: 12 }}>
+        <div className="actions-row">
           <Link href="/admin/feature-flags">Open Feature Flags</Link>
           <Link href="/admin/matching">Open Matching Metrics</Link>
           <Link href="/admin/jobs">Open Jobs Debug</Link>

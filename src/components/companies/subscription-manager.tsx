@@ -174,7 +174,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
             placeholder="Search subscribed companies"
             value={trackedSearchQuery}
             onChange={(event) => setTrackedSearchQuery(event.target.value)}
-            style={{ marginTop: 10 }}
+            style={{ marginTop: 10, marginBottom: 10 }}
           />
           {trackedCompanies.length === 0 ? (
             <p className="muted" style={{ marginTop: 10 }}>

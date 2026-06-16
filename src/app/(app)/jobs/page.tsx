@@ -39,7 +39,7 @@ export default async function JobsPage() {
         </div>
       </section>
 
-      <section className="grid grid-3" style={{ marginTop: 16 }}>
+      <section className="grid grid-3 mt-16">
         {jobs.length === 0 ? (
           <article className="card">
             <h3>No matching jobs yet.</h3>
@@ -49,14 +49,14 @@ export default async function JobsPage() {
           jobs.map((job) => (
             <article className="card" key={job.id}>
               <h3>{job.title}</h3>
-              <p className="muted" style={{ marginTop: -6 }}>
+              <p className="muted" style={{ marginTop: 0 }}>
                 {companyById.get(job.company_id) ?? "Unknown Company"}
               </p>
               <JobPostedMeta location={job.location} postedAt={job.posted_at} />
               <p>
                 <span className="badge badge-yellow">Match pending</span>
               </p>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className="actions-row">
                 <a className="btn btn-primary" href={job.apply_url} target="_blank" rel="noreferrer">
                   Apply For Job
                 </a>

@@ -15,7 +15,7 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
     <main className="login-shell">
       <section className="card login-card">
         <p className="logo">DreamJobTracker</p>
-        <h1 style={{ marginTop: 0, fontSize: 32 }}>Create your account</h1>
+        <h1 className="hero-title">Create your account</h1>
         <p className="muted">Start tracking opportunities, not searching blindly.</p>
         {params.error ? <p className="badge badge-red">{params.error}</p> : null}
         {params.success ? <p className="badge badge-green">{params.success}</p> : null}

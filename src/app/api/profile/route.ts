@@ -3,6 +3,8 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ensurePublicUser } from "@/lib/db/repositories/user-repo";
 import { tasks } from "@trigger.dev/sdk";
 
+const MIN_NOTIFICATION_SCORE = 5;
+
 export async function GET() {
   const { user } = await getAuthContext();
   if (!user) {
@@ -40,6 +42,11 @@ export async function POST(request: Request) {
   };
 
   const supabase = await createSupabaseServerClient();
+  const requestedNotificationScore = payload.minimumNotificationScore;
+  const normalizedNotificationScore =
+    typeof requestedNotificationScore === "number" && Number.isFinite(requestedNotificationScore)
+      ? Math.max(Math.round(requestedNotificationScore), MIN_NOTIFICATION_SCORE)
+      : undefined;
   const { data: existingProfile } = await supabase
     .from("profiles")
     .select("*")
@@ -58,7 +65,8 @@ export async function POST(request: Request) {
         preferred_locations: payload.preferredLocations ?? existingProfile?.preferred_locations ?? [],
         preferred_job_types: payload.preferredJobTypes ?? existingProfile?.preferred_job_types ?? [],
         skills: payload.skills ?? existingProfile?.skills ?? [],
-        minimum_notification_score: payload.minimumNotificationScore ?? existingProfile?.minimum_notification_score ?? 70,
+        minimum_notification_score:
+          normalizedNotificationScore ?? existingProfile?.minimum_notification_score ?? 70,
         embedding_status: "PENDING",
       },
       { onConflict: "user_id" },

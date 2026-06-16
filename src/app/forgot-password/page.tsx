@@ -16,12 +16,12 @@ export default async function ForgotPasswordPage({ searchParams }: ForgotPasswor
     <main className="login-shell">
       <section className="card login-card">
         <p className="logo">DreamJobTracker</p>
-        <h1 style={{ marginTop: 0, fontSize: 32 }}>Forgot Password</h1>
+        <h1 className="hero-title">Forgot Password</h1>
         <p className="muted">Request a reset link or update password if authenticated.</p>
         {params.error ? <p className="badge badge-red">{params.error}</p> : null}
         {params.success ? <p className="badge badge-green">{params.success}</p> : null}
 
-        <form action={requestPasswordReset} style={{ display: "grid", gap: 8, marginTop: 12 }}>
+        <form action={requestPasswordReset} className="form-grid" style={{ marginTop: 12 }}>
           <input className="input" type="email" name="email" placeholder="you@example.com" required />
           <SubmitButton className="btn btn-primary" pendingLabel="Sending...">
             Send Reset Link

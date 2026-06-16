@@ -12,7 +12,7 @@ export default async function ProfilePage() {
     <>
       <PageHeader title="Profile" subtitle="Manage basic info, resume, skills, roles, and preferred locations." />
       <ProfileDetailsEditor initialProfile={profile ?? null} optionSets={optionSets} />
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card mt-16">
         <h3>Resume</h3>
         <p className="muted">PDF only. Uploaded to object storage and processed automatically.</p>
         <ResumeUploader initialResumeUrl={profile?.resume_url ?? null} initialLastUploadedAt={profile?.last_resume_parsed_at ?? null} />

@@ -8,8 +8,7 @@ import { tasks } from "@trigger.dev/sdk";
 const SUPPORTED_PROVIDERS = new Set(["greenhouse", "lever", "ashby", "workday", "custom"]);
 const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
 const CUSTOM_PROVIDER_MIN_DELAY_MS = 10_000;
-const CUSTOM_NEW_JOB_WINDOW_MS = 2 * 60 * 60 * 1000;
-const GOLDMAN_NEW_JOB_WINDOW_MS = 65 * 60 * 1000;
+const CUSTOM_NEW_JOB_WINDOW_MS = 90 * 60 * 1000;
 const SHARED_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 
@@ -119,10 +118,13 @@ function isNutanixCustomCompany(company) {
   return adapterKey.includes("nutanix");
 }
 
-function getCustomNewJobWindowMs(company) {
-  if (isGoldmanSachsCustomCompany(company)) {
-    return GOLDMAN_NEW_JOB_WINDOW_MS;
-  }
+function isAmazonCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("amazon");
+}
+
+function getCustomNewJobWindowMs() {
   return CUSTOM_NEW_JOB_WINDOW_MS;
 }
 
@@ -1128,6 +1130,61 @@ async function fetchNutanixCustomJobs(company) {
   return [];
 }
 
+async function fetchAmazonCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const parsedUrl = new URL(careerUrl);
+  const origin = `${parsedUrl.protocol}//${parsedUrl.host}`;
+  const searchParams = parsedUrl.searchParams;
+
+  const resultLimit = Math.max(1, Number(searchParams.get("result_limit") ?? "50"));
+  const offset = Math.max(0, Number(searchParams.get("offset") ?? "0"));
+  const sort = safeText(searchParams.get("sort"), "recent");
+  const endpoint = `${origin}/en/search.json?offset=${offset}&result_limit=${resultLimit}&sort=${encodeURIComponent(sort)}`;
+
+  const response = await fetch(endpoint, {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "application/json",
+      "accept-language": "en-US,en;q=0.9",
+      referer: `${origin}/en/`,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Amazon custom request failed (${response.status})`);
+  }
+  const payload = await response.json();
+  const jobs = Array.isArray(payload?.jobs) ? payload.jobs : [];
+  return jobs
+    .map((job) => {
+      const externalId = safeText(job?.id, "") || safeText(job?.id_icims, "") || safeText(job?.job_path, "");
+      if (!externalId) return null;
+      const applyPath = safeText(job?.job_path, "");
+      const applyUrl = applyPath ? absoluteUrlOrFallback(applyPath, origin) : careerUrl;
+      const location =
+        safeText(job?.location, "") ||
+        [safeText(job?.city, ""), safeText(job?.state, ""), safeText(job?.country_code, "")]
+          .filter(Boolean)
+          .join(", ") ||
+        null;
+      return {
+        externalJobId: externalId,
+        title: safeText(job?.title, "Untitled role"),
+        location,
+        description: safeText(job?.description, "") || safeText(job?.description_short, ""),
+        applyUrl,
+        postedAt: toIsoOrNull(job?.posted_date) ?? toIsoOrNull(job?.updated_time),
+        rawJson: {
+          id: job?.id ?? null,
+          id_icims: job?.id_icims ?? null,
+          source_system: job?.source_system ?? null,
+          parser: "amazon-search-json",
+        },
+      };
+    })
+    .filter(Boolean);
+}
+
 async function fetchGenericCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -1168,6 +1225,9 @@ function resolveCustomAdapter(company) {
   }
   if (adapterKey.includes("nutanix")) {
     return fetchNutanixCustomJobs;
+  }
+  if (adapterKey.includes("amazon")) {
+    return fetchAmazonCustomJobs;
   }
   return fetchGenericCustomJobs;
 }

@@ -51,7 +51,7 @@ export function AppFrame({ userName, userEmail, isAdmin, children }: AppFramePro
       </aside>
 
       <main className="main-content">
-        {children}
+        <div className="section-stack">{children}</div>
       </main>
       <Navigation isAdmin={isAdmin} mobile />
     </div>

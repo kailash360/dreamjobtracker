@@ -26,15 +26,15 @@ export default async function AdminJobsDebugPage() {
           <article className="card" key={job.id as string}>
             <h3 style={{ marginBottom: 12 }}>{(job.title as string) || "Untitled job"}</h3>
             <p className="muted">Raw HTML</p>
-            <pre style={{ whiteSpace: "pre-wrap", maxHeight: 180, overflow: "auto" }}>{(job.raw_html as string) || "-"}</pre>
+            <pre className="table-wrap" style={{ whiteSpace: "pre-wrap", maxHeight: 180, overflow: "auto", padding: 8 }}>{(job.raw_html as string) || "-"}</pre>
             <p className="muted">Clean Text</p>
-            <pre style={{ whiteSpace: "pre-wrap", maxHeight: 180, overflow: "auto" }}>{(job.clean_text as string) || "-"}</pre>
+            <pre className="table-wrap" style={{ whiteSpace: "pre-wrap", maxHeight: 180, overflow: "auto", padding: 8 }}>{(job.clean_text as string) || "-"}</pre>
             <p className="muted">Normalized JSON</p>
-            <pre style={{ whiteSpace: "pre-wrap", maxHeight: 180, overflow: "auto" }}>
+            <pre className="table-wrap" style={{ whiteSpace: "pre-wrap", maxHeight: 180, overflow: "auto", padding: 8 }}>
               {job.normalized_json ? JSON.stringify(job.normalized_json, null, 2) : "-"}
             </pre>
             <p className="muted">Embedding Text</p>
-            <pre style={{ whiteSpace: "pre-wrap", maxHeight: 180, overflow: "auto" }}>{(job.embedding_text as string) || "-"}</pre>
+            <pre className="table-wrap" style={{ whiteSpace: "pre-wrap", maxHeight: 180, overflow: "auto", padding: 8 }}>{(job.embedding_text as string) || "-"}</pre>
           </article>
         ))}
       </section>

@@ -22,13 +22,13 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <main className="login-shell">
       <section className="card login-card">
         <p className="logo">DreamJobTracker</p>
-        <h1 style={{ marginTop: 0, fontSize: 32 }}>Never Miss Openings At Your Dream Companies</h1>
+        <h1 className="hero-title">Never Miss Openings At Your Dream Companies</h1>
         <p className="muted">No clutter. Just fast and focused opportunity tracking.</p>
         {params.error ? <p className="badge badge-red">{params.error}</p> : null}
         {params.success ? <p className="badge badge-green">{params.success}</p> : null}
 
         {isAdminLogin ? (
-          <form action={signInAdminWithPassword} style={{ display: "grid", gap: 8, marginTop: 16 }}>
+          <form action={signInAdminWithPassword} className="form-grid" style={{ marginTop: 16 }}>
             <p className="muted" style={{ margin: 0 }}>
               Admin login requires email and password.
             </p>

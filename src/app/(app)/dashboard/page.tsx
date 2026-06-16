@@ -65,58 +65,60 @@ export default async function DashboardPage() {
         </article>
       </section>
 
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card mt-16">
         <h3>Recent Matches</h3>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Company</th>
-              <th>Role</th>
-              <th>Location</th>
-              <th>Match Score</th>
-              <th>Posted Time</th>
-              <th>Apply</th>
-            </tr>
-          </thead>
-          <tbody>
-            {matches.length === 0 ? (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
               <tr>
-                <td colSpan={6}>No matching jobs yet.</td>
+                <th>Company</th>
+                <th>Role</th>
+                <th>Location</th>
+                <th>Match Score</th>
+                <th>Posted Time</th>
+                <th>Apply</th>
               </tr>
-            ) : (
-              matches.slice(0, 5).map((match) => (
-                <tr key={match.id}>
-                  <td>
-                    {(() => {
-                      const companyId = (match as { jobs?: { company_id?: string | null } }).jobs?.company_id ?? null;
-                      if (!companyId) return "Tracked company";
-                      return companyNameById.get(companyId) ?? "Tracked company";
-                    })()}
-                  </td>
-                  <td>{(match as { jobs?: { title?: string } }).jobs?.title ?? "Role"}</td>
-                  <td>{(match as { jobs?: { location?: string } }).jobs?.location ?? "Unknown"}</td>
-                  <td>
-                    <span className={`badge ${match.score >= 80 ? "badge-green" : match.score >= 60 ? "badge-yellow" : "badge-red"}`}>
-                      {match.score}
-                    </span>
-                  </td>
-                  <td>{formatLocalDateTime(match.updated_at)}</td>
-                  <td>
-                    <button className="btn btn-primary" type="button">
-                      Apply
-                    </button>
-                  </td>
+            </thead>
+            <tbody>
+              {matches.length === 0 ? (
+                <tr>
+                  <td colSpan={6}>No matching jobs yet.</td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                matches.slice(0, 5).map((match) => (
+                  <tr key={match.id}>
+                    <td>
+                      {(() => {
+                        const companyId = (match as { jobs?: { company_id?: string | null } }).jobs?.company_id ?? null;
+                        if (!companyId) return "Tracked company";
+                        return companyNameById.get(companyId) ?? "Tracked company";
+                      })()}
+                    </td>
+                    <td>{(match as { jobs?: { title?: string } }).jobs?.title ?? "Role"}</td>
+                    <td>{(match as { jobs?: { location?: string } }).jobs?.location ?? "Unknown"}</td>
+                    <td>
+                      <span className={`badge ${match.score >= 80 ? "badge-green" : match.score >= 60 ? "badge-yellow" : "badge-red"}`}>
+                        {match.score}
+                      </span>
+                    </td>
+                    <td>{formatLocalDateTime(match.updated_at)}</td>
+                    <td>
+                      <button className="btn btn-primary" type="button">
+                        Apply
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
         <p style={{ marginTop: 10 }}>
           <span className="badge badge-dev">Under Development: advanced ranking insights</span>
         </p>
       </section>
 
-      <section className="grid grid-3" style={{ marginTop: 16 }}>
+      <section className="grid grid-3 mt-16">
         <article className="card">
           <h3>Tracked Companies</h3>
           <p className="muted">{trackedCompanies.map((company) => company.name).join(", ") || "No companies tracked yet."}</p>

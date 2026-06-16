@@ -103,67 +103,54 @@ export function NotificationsTable({
   return (
     <>
       <section className="card" style={{ marginTop: 16 }}>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Company</th>
-              <th>Role</th>
-              <th>Match Score</th>
-              <th>Sent Time</th>
-              <th>Status</th>
-              <th>Analysis</th>
-            </tr>
-          </thead>
-          <tbody>
-            {notifications.length === 0 ? (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
               <tr>
-                <td colSpan={6}>No notifications yet.</td>
+                <th>Company</th>
+                <th>Role</th>
+                <th>Match Score</th>
+                <th>Sent Time</th>
+                <th>Status</th>
+                <th>Analysis</th>
               </tr>
-            ) : (
-              notifications.map((notification) => {
-                const match = matchByJobId.get(notification.job_id);
-                const score = toNumber(notification.match_score) ?? toNumber(match?.match_score) ?? toNumber(match?.score);
-                return (
-                  <tr key={notification.id}>
-                    <td>{notification.company_name ?? "Unknown company"}</td>
-                    <td>{notification.job_title ?? "Unknown role"}</td>
-                    <td>
-                      <span className="badge badge-yellow">{score != null ? `${Math.round(score)}` : "N/A"}</span>
-                    </td>
-                    <td>{formatSentTime(notification.sent_at)}</td>
-                    <td>{notification.status}</td>
-                    <td>
-                      <button className="btn btn-secondary" type="button" onClick={() => setSelected(notification)}>
-                        View Analysis
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {notifications.length === 0 ? (
+                <tr>
+                  <td colSpan={6}>No notifications yet.</td>
+                </tr>
+              ) : (
+                notifications.map((notification) => {
+                  const match = matchByJobId.get(notification.job_id);
+                  const score = toNumber(notification.match_score) ?? toNumber(match?.match_score) ?? toNumber(match?.score);
+                  return (
+                    <tr key={notification.id}>
+                      <td>{notification.company_name ?? "Unknown company"}</td>
+                      <td>{notification.job_title ?? "Unknown role"}</td>
+                      <td>
+                        <span className="badge badge-yellow">{score != null ? `${Math.round(score)}` : "N/A"}</span>
+                      </td>
+                      <td>{formatSentTime(notification.sent_at)}</td>
+                      <td>{notification.status}</td>
+                      <td>
+                        <button className="btn btn-secondary" type="button" onClick={() => setSelected(notification)}>
+                          View Analysis
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {selected ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.55)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-            zIndex: 1000,
-          }}
-          onClick={() => setSelected(null)}
-        >
+        <div role="dialog" aria-modal="true" className="modal-overlay" onClick={() => setSelected(null)}>
           <div
-            className="card"
-            style={{ width: "min(760px, 100%)", maxHeight: "85vh", overflowY: "auto", marginTop: 0 }}
+            className="card modal-card"
             onClick={(event) => event.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>

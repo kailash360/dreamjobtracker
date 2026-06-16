@@ -150,7 +150,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
         </p>
       ) : null}
 
-      <div style={{ display: "flex", gap: 8 }}>
+      <div className="actions-row">
         <button className="btn btn-primary" type="button" onClick={openFileDialog}>
           {resumeUrl ? "Replace Resume" : "Upload Resume"}
         </button>

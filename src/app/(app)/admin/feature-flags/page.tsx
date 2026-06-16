@@ -14,30 +14,32 @@ export default async function FeatureFlagsPage() {
     <>
       <PageHeader title="Feature Flags" subtitle="Enable or disable feature access safely." />
       <section className="card">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Key</th>
-              <th>Status</th>
-              <th>Description</th>
-            </tr>
-          </thead>
-          <tbody>
-            {flags.length === 0 ? (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
               <tr>
-                <td colSpan={3}>No flags configured.</td>
+                <th>Key</th>
+                <th>Status</th>
+                <th>Description</th>
               </tr>
-            ) : (
-              flags.map((flag) => (
-                <tr key={flag.id}>
-                  <td>{flag.key}</td>
-                  <td>{flag.enabled ? "Enabled" : "Disabled"}</td>
-                  <td>{flag.description ?? "-"}</td>
+            </thead>
+            <tbody>
+              {flags.length === 0 ? (
+                <tr>
+                  <td colSpan={3}>No flags configured.</td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                flags.map((flag) => (
+                  <tr key={flag.id}>
+                    <td>{flag.key}</td>
+                    <td>{flag.enabled ? "Enabled" : "Disabled"}</td>
+                    <td>{flag.description ?? "-"}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
       <p style={{ marginTop: 12 }}>
         <span className="badge badge-dev">Under Development: inline toggle controls and rollout targeting</span>

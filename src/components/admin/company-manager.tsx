@@ -102,7 +102,7 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
         onChange={(event) => setSearch(event.target.value)}
         style={{ marginBottom: 12, maxWidth: 420 }}
       />
-      <div className="table-wrap" style={{ maxHeight: 600, overflow: "auto", border: "1px solid var(--border)", borderRadius: 12 }}>
+      <div className="table-wrap" style={{ maxHeight: 600, overflow: "auto" }}>
         <table className="table" style={{ paddingLeft: 8 }}>
           <thead>
             <tr>
@@ -152,20 +152,10 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
       </div>
 
       {editing ? (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.45)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 50,
-          }}
-        >
-          <div className="card" style={{ width: "min(640px, 92vw)" }}>
+        <div className="modal-overlay">
+          <div className="card modal-card" style={{ width: "min(640px, 92vw)" }}>
             <h3 style={{ marginTop: 0 }}>Edit Company</h3>
-            <div style={{ display: "grid", gap: 8 }}>
+            <div className="form-grid">
               <label htmlFor="edit-company-name">Company Name</label>
               <input
                 id="edit-company-name"
@@ -256,7 +246,7 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
               </select>
             </div>
             {error ? <p className="badge badge-red">{error}</p> : null}
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <div className="actions-row" style={{ marginTop: 12 }}>
               <button className="btn btn-primary" type="button" onClick={saveCompany} disabled={isSaving}>
                 {isSaving ? "Saving..." : "Save"}
               </button>

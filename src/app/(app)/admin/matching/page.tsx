@@ -32,7 +32,7 @@ export default async function MatchingAdminPage() {
           <h3>{metrics.notificationsSent}</h3>
         </article>
       </section>
-      <section className="card" style={{ marginTop: 16 }}>
+      <section className="card mt-16">
         <p className="muted">Failed Matches</p>
         <h3>{metrics.failedMatches}</h3>
       </section>

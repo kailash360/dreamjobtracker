@@ -14,7 +14,7 @@ export default async function NotificationsPage() {
     <>
       <PageHeader title="Notifications" subtitle="Understand why each role matched and when alerts were sent." />
       <section className="card">
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="actions-row">
           <button className="btn btn-primary" type="button">
             Unread
           </button>
