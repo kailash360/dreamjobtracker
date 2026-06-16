@@ -113,6 +113,12 @@ function isSwiggyCustomCompany(company) {
   return adapterKey.includes("swiggy");
 }
 
+function isNutanixCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("nutanix");
+}
+
 function getCustomNewJobWindowMs(company) {
   if (isGoldmanSachsCustomCompany(company)) {
     return GOLDMAN_NEW_JOB_WINDOW_MS;
@@ -531,6 +537,26 @@ async function fetchDetailHtml(url) {
   }
 }
 
+async function fetchNutanixJobDetailHtml(url) {
+  const safeUrl = safeText(url, "");
+  if (!safeUrl) return "";
+  try {
+    const response = await fetch(safeUrl, {
+      headers: {
+        "user-agent": SHARED_USER_AGENT,
+        accept: "text/html,application/xhtml+xml,application/json",
+        "accept-language": "en-US,en;q=0.9",
+        referer: "https://careers.nutanix.com/en/jobs/",
+        "upgrade-insecure-requests": "1",
+      },
+    });
+    if (!response.ok) return "";
+    return await response.text();
+  } catch {
+    return "";
+  }
+}
+
 function extractJobsFromCareerDom(html, fallbackCareerUrl, idPrefix) {
   const anchorMatches = [...html.matchAll(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
   const jobs = [];
@@ -872,6 +898,73 @@ async function fetchSwiggyJobDetail(reqId) {
   return payload?.data?.reqDetailsBO ?? null;
 }
 
+function normalizeNutanixApplyUrl(url, fallbackCareerUrl) {
+  const absolute = absoluteUrlOrFallback(url, fallbackCareerUrl);
+  return absolute.replace(/#.*$/, "");
+}
+
+function parseNutanixJobsFromHtml(html, careerUrl) {
+  const jobs = [];
+
+  // Anchor-based extraction for pages that render job cards directly in HTML.
+  const roleAnchors = [...html.matchAll(/<a[^>]*href=["']([^"']*\/en\/jobs\/\d+\/[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+  for (const [, href, body] of roleAnchors) {
+    const applyUrl = normalizeNutanixApplyUrl(href, careerUrl);
+    const roleId = /\/en\/jobs\/(\d+)\//i.exec(applyUrl)?.[1] ?? null;
+    const title = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (!roleId) continue;
+    jobs.push({
+      externalJobId: roleId,
+      title: safeText(title, `Nutanix Role ${roleId}`),
+      location: null,
+      description: "",
+      applyUrl,
+      postedAt: null,
+      rawJson: { roleId, parser: "nutanix-anchor" },
+    });
+  }
+
+  // Embedded JSON fallback where links/titles are serialized in scripts.
+  const scriptMatches = [...html.matchAll(/\/en\/jobs\/(\d+)\/([a-z0-9-]+)\//gi)];
+  for (const [, roleId, slug] of scriptMatches) {
+    const applyUrl = normalizeNutanixApplyUrl(`/en/jobs/${roleId}/${slug}/`, careerUrl);
+    jobs.push({
+      externalJobId: roleId,
+      title: slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+      location: null,
+      description: "",
+      applyUrl,
+      postedAt: null,
+      rawJson: { roleId, slug, parser: "nutanix-script" },
+    });
+  }
+
+  const dedup = new Map();
+  for (const job of jobs) {
+    if (!dedup.has(job.externalJobId)) dedup.set(job.externalJobId, job);
+  }
+  return [...dedup.values()];
+}
+
+async function fetchNutanixCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const response = await fetch(careerUrl, {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "text/html,application/xhtml+xml,application/json",
+      "accept-language": "en-US,en;q=0.9",
+      "cache-control": "max-age=0",
+      "upgrade-insecure-requests": "1",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Nutanix custom request failed (${response.status})`);
+  }
+  const html = await response.text();
+  return parseNutanixJobsFromHtml(html, careerUrl);
+}
+
 async function fetchGenericCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -909,6 +1002,9 @@ function resolveCustomAdapter(company) {
   }
   if (adapterKey.includes("swiggy")) {
     return fetchSwiggyCustomJobs;
+  }
+  if (adapterKey.includes("nutanix")) {
+    return fetchNutanixCustomJobs;
   }
   return fetchGenericCustomJobs;
 }
@@ -978,7 +1074,9 @@ async function filterCustomJobsForIngestion(db, company, providerType, jobs) {
 
   return enriched.filter((job) => {
     if (existingSet.has(job.externalJobId)) return false;
-    if (!job.postedAtIso) return false;
+    if (!job.postedAtIso) {
+      return isNutanixCustomCompany(company);
+    }
     const postedMs = Date.parse(job.postedAtIso);
     if (Number.isNaN(postedMs)) return false;
     return postedMs >= cutoffMs;
@@ -1114,12 +1212,15 @@ export async function runIngestionJob() {
         (
           isUberCustomCompany(company) ||
           isGoldmanSachsCustomCompany(company) ||
-          isSliceCustomCompany(company)
+          isSliceCustomCompany(company) ||
+          isNutanixCustomCompany(company)
         )
       ) {
         recentJobs = await Promise.all(
           recentJobs.map(async (job) => {
-            const detailHtml = await fetchDetailHtml(job.applyUrl);
+            const detailHtml = isNutanixCustomCompany(company)
+              ? await fetchNutanixJobDetailHtml(job.applyUrl)
+              : await fetchDetailHtml(job.applyUrl);
             if (!detailHtml.trim()) return job;
             return {
               ...job,
