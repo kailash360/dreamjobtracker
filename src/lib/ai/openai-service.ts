@@ -297,12 +297,56 @@ function isLowSignalResumeResult(parsed: ResumeJson, sourceText: string): boolea
 
 function heuristicNormalizeJob(description: string): NormalizedJobJson {
   const text = description ?? "";
+  const compact = text.replace(/\s+/g, " ").trim();
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
-  const titleLine = lines.find((line) => line.length > 0) ?? "";
   const lowered = text.toLowerCase();
+
+  const pickTitleFromPatterns = () => {
+    const patterns = [
+      /we are looking for (?:an?|the)\s+([^.,\n]{3,120})/i,
+      /position[:\s]+([^.,\n]{3,120})/i,
+      /role[:\s]+([^.,\n]{3,120})/i,
+      /job title[:\s]+([^.,\n]{3,120})/i,
+      /title[:\s]+([^.,\n]{3,120})/i,
+    ];
+    for (const pattern of patterns) {
+      const match = pattern.exec(text);
+      if (match?.[1]) {
+        return match[1].replace(/\s+/g, " ").trim();
+      }
+    }
+    return "";
+  };
+
+  const roleKeywords = [
+    "engineer",
+    "developer",
+    "manager",
+    "director",
+    "architect",
+    "analyst",
+    "scientist",
+    "consultant",
+    "intern",
+    "specialist",
+    "lead",
+  ];
+  const pickTitleFromLines = () => {
+    for (const line of lines) {
+      const cleaned = line.replace(/^[•\-*]\s*/, "").trim();
+      if (cleaned.length < 4 || cleaned.length > 120) continue;
+      if (roleKeywords.some((keyword) => new RegExp(`\\b${keyword}\\b`, "i").test(cleaned))) {
+        return cleaned;
+      }
+    }
+    return "";
+  };
+
+  const fallbackTitle = lines.find((line) => line.length > 0 && line.length <= 120) ?? "";
+  const titleLine = pickTitleFromPatterns() || pickTitleFromLines() || fallbackTitle || compact.slice(0, 80);
 
   const knownSkills = [
     "java",
@@ -322,6 +366,25 @@ function heuristicNormalizeJob(description: string): NormalizedJobJson {
   ];
   const requiredSkills = knownSkills.filter((skill) => lowered.includes(skill));
 
+  let location = "";
+  const locationMatch =
+    /location\s*[:\-]\s*([^\n.]{2,80})/i.exec(text) ??
+    /based in\s+([^\n.]{2,80})/i.exec(text) ??
+    /office is located in\s+([^\n.]{2,80})/i.exec(text);
+  if (locationMatch?.[1]) {
+    location = locationMatch[1].replace(/\s+/g, " ").trim();
+  }
+
+  let experienceRequired = 0;
+  const experienceMatch = /(\d{1,2})\s*(?:\+)?\s*(?:–|-|to)?\s*(\d{1,2})?\+?\s*years?/i.exec(text);
+  if (experienceMatch) {
+    const lower = Number(experienceMatch[1]);
+    const upper = experienceMatch[2] ? Number(experienceMatch[2]) : null;
+    if (Number.isFinite(lower)) {
+      experienceRequired = upper && Number.isFinite(upper) ? Math.floor((lower + upper) / 2) : lower;
+    }
+  }
+
   let employmentType = "";
   if (lowered.includes("intern")) employmentType = "Internship";
   else if (lowered.includes("contract")) employmentType = "Contract";
@@ -336,10 +399,10 @@ function heuristicNormalizeJob(description: string): NormalizedJobJson {
   else if (lowered.includes("intern") || lowered.includes("entry level")) seniority = "Entry";
 
   return normalizedJobSchema.parse({
-    title: titleLine,
-    role: titleLine,
+    title: titleLine.slice(0, 120),
+    role: titleLine.slice(0, 120),
     department: "",
-    location: "",
+    location,
     seniority,
     required_skills: requiredSkills,
     preferred_skills: [],
@@ -347,8 +410,8 @@ function heuristicNormalizeJob(description: string): NormalizedJobJson {
     languages: [],
     education_requirements: [],
     responsibilities: [],
-    locations: [],
-    experience_required: 0,
+    locations: location ? [location] : [],
+    experience_required: experienceRequired,
     employment_type: employmentType,
   });
 }
