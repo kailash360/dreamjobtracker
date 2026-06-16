@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { ProfileRow } from "@/types/db";
+import { MultiSelectDropdown } from "@/components/form/multi-select-dropdown";
 
 type Option = {
   key: string;
@@ -22,11 +23,19 @@ type EditState = {
   currentRole: string;
   yearsOfExperience: string;
   skills: string;
-  preferredRoles: string;
-  preferredJobTypes: string;
+  preferredRoles: string[];
+  preferredJobTypes: string[];
   preferredLocations: string[];
   preferredWorkModes: string[];
 };
+
+const jobTypeOptions: Option[] = [
+  { key: "full_time", label: "Full Time" },
+  { key: "part_time", label: "Part Time" },
+  { key: "contract", label: "Contract" },
+  { key: "internship", label: "Internship" },
+  { key: "freelance", label: "Freelance" },
+];
 
 function toEditState(profile: ProfileRow | null): EditState {
   return {
@@ -34,8 +43,8 @@ function toEditState(profile: ProfileRow | null): EditState {
     currentRole: profile?.current_role ?? "",
     yearsOfExperience: profile?.years_of_experience != null ? String(profile.years_of_experience) : "",
     skills: (profile?.skills ?? []).join(", "),
-    preferredRoles: (profile?.preferred_roles ?? []).join(", "),
-    preferredJobTypes: (profile?.preferred_job_types ?? []).join(", "),
+    preferredRoles: profile?.preferred_roles ?? [],
+    preferredJobTypes: profile?.preferred_job_types ?? [],
     preferredLocations: profile?.preferred_locations ?? [],
     preferredWorkModes: profile?.preferred_work_modes ?? [],
   };
@@ -86,14 +95,8 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean),
-        preferredRoles: draft.preferredRoles
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
-        preferredJobTypes: draft.preferredJobTypes
-          .split(",")
-          .map((item) => item.trim())
-          .filter(Boolean),
+        preferredRoles: draft.preferredRoles,
+        preferredJobTypes: draft.preferredJobTypes,
         preferredLocations: draft.preferredLocations,
         preferredWorkModes: draft.preferredWorkModes,
       };
@@ -203,20 +206,20 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
                 onChange={(event) => setDraft((previous) => ({ ...previous, skills: event.target.value }))}
               />
 
-              <label htmlFor="profile-preferred-roles">Preferred Roles (comma-separated)</label>
-              <input
-                id="profile-preferred-roles"
-                className="input"
-                value={draft.preferredRoles}
-                onChange={(event) => setDraft((previous) => ({ ...previous, preferredRoles: event.target.value }))}
+              <label>Preferred Roles</label>
+              <MultiSelectDropdown
+                placeholder="Select preferred roles"
+                options={optionSets.roles}
+                selectedValues={draft.preferredRoles}
+                onChange={(values) => setDraft((previous) => ({ ...previous, preferredRoles: values }))}
               />
 
-              <label htmlFor="profile-preferred-job-types">Preferred Job Types (comma-separated)</label>
-              <input
-                id="profile-preferred-job-types"
-                className="input"
-                value={draft.preferredJobTypes}
-                onChange={(event) => setDraft((previous) => ({ ...previous, preferredJobTypes: event.target.value }))}
+              <label>Preferred Job Types</label>
+              <MultiSelectDropdown
+                placeholder="Select preferred job types"
+                options={jobTypeOptions}
+                selectedValues={draft.preferredJobTypes}
+                onChange={(values) => setDraft((previous) => ({ ...previous, preferredJobTypes: values }))}
               />
 
               <label>Preferred Locations</label>

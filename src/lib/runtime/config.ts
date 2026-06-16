@@ -10,6 +10,7 @@ export function getRuntimeConfig() {
     envKeys.supabaseServiceRoleKey,
   ]);
   const hasOpenAI = hasRequiredIntegrationEnv([envKeys.openaiApiKey]);
+  const hasCerebras = hasRequiredIntegrationEnv([envKeys.cerebrasApiKey]);
   const hasResend = hasRequiredIntegrationEnv([envKeys.resendApiKey]);
   const hasSmtp = hasRequiredIntegrationEnv([
     envKeys.smtpHost,
@@ -19,6 +20,10 @@ export function getRuntimeConfig() {
     envKeys.smtpFrom,
   ]);
 
+  const llmParserProvider =
+    (getOptionalEnv(envKeys.llmParserProvider)?.toLowerCase() as "cerebras" | "openai" | null) ?? "cerebras";
+  const hasLlmParser = llmParserProvider === "openai" ? hasOpenAI : hasCerebras;
+
   return {
     appUrl: getOptionalEnv(envKeys.appUrl) ?? "http://localhost:3000",
     adminEmail: getOptionalEnv(envKeys.adminEmail),
@@ -26,9 +31,12 @@ export function getRuntimeConfig() {
       supabase: hasSupabase,
       serviceDb: hasServiceDb,
       openai: hasOpenAI,
+      cerebras: hasCerebras,
+      llmParser: hasLlmParser,
       resend: hasResend,
       smtp: hasSmtp,
     },
+    llmParserProvider,
     fallbackMode: !hasServiceDb,
   };
 }

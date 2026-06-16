@@ -18,6 +18,7 @@ export interface JobFilters {
 export interface NotificationListItem extends NotificationRow {
   job_title: string | null;
   company_name: string | null;
+  match_score: number | null;
 }
 
 export async function listJobs(filters: JobFilters = {}): Promise<JobRow[]> {
@@ -138,6 +139,7 @@ export async function listNotificationsDetailed(userId: string): Promise<Notific
         ...row,
         job_title: null,
         company_name: null,
+        match_score: null,
       }));
   }
 
@@ -156,6 +158,30 @@ export async function listNotificationsDetailed(userId: string): Promise<Notific
       } | null;
     }
   >;
+
+  const jobIds = [...new Set(rows.map((row) => row.job_id).filter((id): id is string => Boolean(id)))];
+  let matchScoreByJobId = new Map<string, number | null>();
+  if (jobIds.length > 0) {
+    const { data: matchRows, error: matchError } = await db
+      .from("job_matches")
+      .select("job_id,match_score,score")
+      .eq("user_id", userId)
+      .in("job_id", jobIds);
+    if (matchError) throw matchError;
+    matchScoreByJobId = new Map(
+      (matchRows ?? []).map((row) => {
+        const value = (row as { match_score?: number | string | null; score?: number | string | null }).match_score
+          ?? (row as { score?: number | string | null }).score
+          ?? null;
+        if (typeof value === "number") return [(row as { job_id: string }).job_id, value];
+        if (typeof value === "string") {
+          const parsed = Number(value);
+          return [(row as { job_id: string }).job_id, Number.isFinite(parsed) ? parsed : null];
+        }
+        return [(row as { job_id: string }).job_id, null];
+      }),
+    );
+  }
 
   const companyIds = [...new Set(rows.map((row) => row.jobs?.company_id).filter((id): id is string => Boolean(id)))];
   let companyNameById = new Map<string, string>();
@@ -178,6 +204,7 @@ export async function listNotificationsDetailed(userId: string): Promise<Notific
     created_at: row.created_at,
     job_title: row.jobs?.title ?? null,
     company_name: row.jobs?.company_id ? companyNameById.get(row.jobs.company_id) ?? null : null,
+    match_score: matchScoreByJobId.get(row.job_id) ?? null,
   }));
 }
 

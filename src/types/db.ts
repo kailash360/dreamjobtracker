@@ -15,6 +15,7 @@ export interface ProfileRow {
   embedding_updated_at: string | null;
   resume_url: string | null;
   resume_json: Json | null;
+  candidate_profile_json?: Json | null;
   skills: string[];
   role: "user" | "admin";
   resume_text: string | null;

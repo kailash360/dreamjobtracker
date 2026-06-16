@@ -28,5 +28,18 @@ export const normalizedJobSchema = z.object({
   employment_type: z.string().default(""),
 });
 
+export const candidateProfileSchema = z.object({
+  current_role: z.string().default(""),
+  years_of_experience: z.number().int().nonnegative().default(0),
+  skills: z.array(z.string()).default([]),
+  technologies: z.array(z.string()).default([]),
+  preferred_roles: z.array(z.string()).default([]),
+  preferred_locations: z.array(z.string()).default([]),
+  preferred_job_types: z.array(z.string()).default([]),
+  languages: z.array(z.string()).default([]),
+  education: z.array(z.string()).default([]),
+});
+
 export type ResumeJson = z.infer<typeof resumeSchema>;
 export type NormalizedJobJson = z.infer<typeof normalizedJobSchema>;
+export type CandidateProfileJson = z.infer<typeof candidateProfileSchema>;

@@ -1,12 +1,23 @@
 import OpenAI from "openai";
-import { JOB_NORMALIZATION_PROMPT, RESUME_PARSE_PROMPT } from "@/lib/openai/prompts";
+import { CANDIDATE_PROFILE_PARSE_PROMPT, JOB_NORMALIZATION_PROMPT, RESUME_PARSE_PROMPT } from "@/lib/openai/prompts";
 import {
+  candidateProfileSchema,
+  type CandidateProfileJson,
   type NormalizedJobJson,
   type ResumeJson,
   normalizedJobSchema,
   resumeSchema,
 } from "./schemas";
 import { getRuntimeConfig } from "@/lib/runtime/config";
+
+type NormalizeQueueItem = {
+  text: string;
+  resolve: (value: NormalizedJobJson) => void;
+  reject: (reason?: unknown) => void;
+};
+
+const normalizeQueue: NormalizeQueueItem[] = [];
+let normalizeQueueTimer: ReturnType<typeof setTimeout> | null = null;
 
 function extractJsonFromText(raw: string): unknown {
   try {
@@ -23,10 +34,60 @@ function extractJsonFromText(raw: string): unknown {
 
 async function callChatJson(prompt: string, content: string): Promise<unknown> {
   const runtime = getRuntimeConfig();
-  if (!runtime.integrations.openai) {
+  if (!runtime.integrations.llmParser) {
     return {};
   }
 
+  if (runtime.llmParserProvider === "cerebras") {
+    const endpoint = getCerebrasEndpoint(process.env.CEREBRAS_API_URL);
+    const apiKey = process.env.CEREBRAS_API_KEY;
+    const model = process.env.CEREBRAS_MODEL ?? "llama-3.3-70b";
+    if (!apiKey) return {};
+    let response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        messages: [
+          { role: "system", content: prompt },
+          { role: "user", content },
+        ],
+      }),
+    });
+    if (response.status === 404 && endpoint !== "https://api.cerebras.ai/v1/chat/completions") {
+      response = await fetch("https://api.cerebras.ai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          messages: [
+            { role: "system", content: prompt },
+            { role: "user", content },
+          ],
+        }),
+      });
+    }
+    if (!response.ok) {
+      throw new Error(`Cerebras parser failed (${response.status})`);
+    }
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = payload.choices?.[0]?.message?.content ?? "";
+    return extractJsonFromText(text);
+  }
+
+  if (!runtime.integrations.openai) {
+    return {};
+  }
   const client = new OpenAI({
     apiKey: process.env.OPENAI_API_KEY,
   });
@@ -44,6 +105,15 @@ async function callChatJson(prompt: string, content: string): Promise<unknown> {
   return extractJsonFromText(text);
 }
 
+function getCerebrasEndpoint(raw: string | undefined) {
+  const fallback = "https://api.cerebras.ai/v1/chat/completions";
+  if (!raw || !raw.trim()) return fallback;
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (trimmed.endsWith("/chat/completions")) return trimmed;
+  if (trimmed.endsWith("/v1")) return `${trimmed}/chat/completions`;
+  return `${trimmed}/v1/chat/completions`;
+}
+
 async function withRetries<T>(fn: () => Promise<T>, retries = 3): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt < retries; attempt += 1) {
@@ -57,9 +127,150 @@ async function withRetries<T>(fn: () => Promise<T>, retries = 3): Promise<T> {
   throw lastError;
 }
 
+function isQuotaOrRateLimitError(error: unknown) {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "";
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes("429") ||
+    normalized.includes("quota") ||
+    normalized.includes("rate limit") ||
+    normalized.includes("billing")
+  );
+}
+
+function heuristicNormalizeJob(description: string): NormalizedJobJson {
+  const text = description ?? "";
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const titleLine = lines.find((line) => line.length > 0) ?? "";
+  const lowered = text.toLowerCase();
+
+  const knownSkills = [
+    "java",
+    "python",
+    "javascript",
+    "typescript",
+    "react",
+    "node",
+    "spring",
+    "kafka",
+    "aws",
+    "docker",
+    "kubernetes",
+    "sql",
+    "postgresql",
+    "mongodb",
+  ];
+  const requiredSkills = knownSkills.filter((skill) => lowered.includes(skill));
+
+  let employmentType = "";
+  if (lowered.includes("intern")) employmentType = "Internship";
+  else if (lowered.includes("contract")) employmentType = "Contract";
+  else if (lowered.includes("part-time")) employmentType = "Part Time";
+  else if (lowered.includes("full-time") || lowered.includes("full time")) employmentType = "Full Time";
+
+  let seniority = "";
+  if (lowered.includes("senior")) seniority = "Senior";
+  else if (lowered.includes("staff")) seniority = "Staff";
+  else if (lowered.includes("lead")) seniority = "Lead";
+  else if (lowered.includes("principal")) seniority = "Principal";
+  else if (lowered.includes("intern") || lowered.includes("entry level")) seniority = "Entry";
+
+  return normalizedJobSchema.parse({
+    title: titleLine,
+    role: titleLine,
+    department: "",
+    location: "",
+    seniority,
+    required_skills: requiredSkills,
+    preferred_skills: [],
+    technologies: requiredSkills,
+    languages: [],
+    education_requirements: [],
+    responsibilities: [],
+    locations: [],
+    experience_required: 0,
+    employment_type: employmentType,
+  });
+}
+
+function stripHtmlToPlainText(input: string) {
+  return input
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 12000);
+}
+
+async function normalizeJobsBatch(texts: string[]): Promise<NormalizedJobJson[]> {
+  if (texts.length === 0) return [];
+  const prompt = `${JOB_NORMALIZATION_PROMPT}
+
+You will receive multiple jobs. Return JSON object with key "items".
+Each item must include:
+- index (integer matching input order)
+- title, role, department, location, seniority, required_skills, preferred_skills, technologies, languages, education_requirements, responsibilities, locations, experience_required, employment_type`;
+  const payload = texts.map((text, index) => ({ index, text }));
+  const raw = await callChatJson(prompt, JSON.stringify({ jobs: payload }));
+  const parsed = raw as { items?: Array<Record<string, unknown>> };
+  const items = Array.isArray(parsed?.items) ? parsed.items : [];
+  const byIndex = new Map<number, NormalizedJobJson>();
+  for (const item of items) {
+    const index = typeof item.index === "number" ? item.index : Number(item.index);
+    if (!Number.isInteger(index)) continue;
+    try {
+      byIndex.set(index, normalizedJobSchema.parse(item));
+    } catch {
+      // Ignore malformed item; fallback will apply.
+    }
+  }
+  return texts.map((text, idx) => byIndex.get(idx) ?? heuristicNormalizeJob(text));
+}
+
+async function flushNormalizeQueue() {
+  normalizeQueueTimer = null;
+  if (normalizeQueue.length === 0) return;
+  const batchSize = Math.max(1, Number(process.env.LLM_NORMALIZE_BATCH_SIZE ?? "5"));
+  const batch = normalizeQueue.splice(0, batchSize);
+  try {
+    const results = await normalizeJobsBatch(batch.map((item) => item.text));
+    for (let idx = 0; idx < batch.length; idx += 1) {
+      batch[idx].resolve(results[idx] ?? heuristicNormalizeJob(batch[idx].text));
+    }
+  } catch (error) {
+    for (const item of batch) {
+      item.resolve(heuristicNormalizeJob(item.text));
+    }
+  }
+  if (normalizeQueue.length > 0) {
+    normalizeQueueTimer = setTimeout(flushNormalizeQueue, 30);
+  }
+}
+
+function enqueueNormalizeJob(text: string): Promise<NormalizedJobJson> {
+  return new Promise((resolve, reject) => {
+    normalizeQueue.push({ text, resolve, reject });
+    if (!normalizeQueueTimer) {
+      const windowMs = Math.max(10, Number(process.env.LLM_NORMALIZE_BATCH_WINDOW_MS ?? "80"));
+      normalizeQueueTimer = setTimeout(flushNormalizeQueue, windowMs);
+    }
+  });
+}
+
 export async function parseResume(text: string): Promise<ResumeJson> {
   const runtime = getRuntimeConfig();
-  if (!runtime.integrations.openai) {
+  if (!runtime.integrations.llmParser) {
     return resumeSchema.parse({
       current_role: "",
       years_of_experience: 0,
@@ -81,7 +292,8 @@ export async function parseResume(text: string): Promise<ResumeJson> {
 
 export async function normalizeJob(description: string): Promise<NormalizedJobJson> {
   const runtime = getRuntimeConfig();
-  if (!runtime.integrations.openai) {
+  const preparedDescription = stripHtmlToPlainText(description);
+  if (!runtime.integrations.llmParser) {
     return normalizedJobSchema.parse({
       role: "",
       department: "",
@@ -94,15 +306,38 @@ export async function normalizeJob(description: string): Promise<NormalizedJobJs
     });
   }
 
-  const parsed = await withRetries(async () => {
-    const raw = await callChatJson(JOB_NORMALIZATION_PROMPT, description);
-    return normalizedJobSchema.parse(raw);
-  });
-  return parsed;
+  try {
+    if (runtime.llmParserProvider === "cerebras") {
+      return await enqueueNormalizeJob(preparedDescription);
+    }
+    const parsed = await withRetries(async () => {
+      const raw = await callChatJson(JOB_NORMALIZATION_PROMPT, preparedDescription);
+      return normalizedJobSchema.parse(raw);
+    });
+    return parsed;
+  } catch (error) {
+    if (isQuotaOrRateLimitError(error)) {
+      return heuristicNormalizeJob(preparedDescription);
+    }
+    throw error;
+  }
 }
 
 export async function generateEmbedding(text: string): Promise<number[]> {
   const { FastEmbedService } = await import("@/lib/embeddings/FastEmbedService");
   const embedder = new FastEmbedService();
   return embedder.generateEmbedding(text);
+}
+
+export async function parseCandidateProfile(text: string): Promise<CandidateProfileJson> {
+  const runtime = getRuntimeConfig();
+  if (!runtime.integrations.llmParser) {
+    return candidateProfileSchema.parse({});
+  }
+
+  const parsed = await withRetries(async () => {
+    const raw = await callChatJson(CANDIDATE_PROFILE_PARSE_PROMPT, text);
+    return candidateProfileSchema.parse(raw);
+  });
+  return parsed;
 }

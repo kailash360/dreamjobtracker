@@ -34,6 +34,7 @@ export async function upsertProfile(
     embedding_updated_at: profile.embedding_updated_at ?? null,
     resume_url: profile.resume_url ?? null,
     resume_json: profile.resume_json ?? null,
+    candidate_profile_json: profile.candidate_profile_json ?? null,
     skills: profile.skills ?? [],
     role: profile.role ?? "user",
     resume_text: profile.resume_text ?? null,

@@ -42,3 +42,22 @@ Return:
 - Strengths
 - Missing Skills
 - Summary`;
+
+export const CANDIDATE_PROFILE_PARSE_PROMPT = `You are a candidate preference and profile extraction engine.
+
+Given candidate resume/profile/preferences text, extract only job-matching signals.
+Return ONLY valid JSON.
+
+Return JSON with keys:
+- current_role
+- years_of_experience
+- skills
+- technologies
+- preferred_roles
+- preferred_locations
+- preferred_job_types
+- languages
+- education
+
+Use empty arrays for missing list values and empty string for missing text values.
+Never return null.`;

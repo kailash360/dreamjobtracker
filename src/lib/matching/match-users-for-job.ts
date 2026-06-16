@@ -2,7 +2,7 @@ import { getDbClientOrThrow } from "@/lib/db/client";
 import { CompanySubscribersRetriever } from "./CandidateRetriever";
 import { CosineSimilarityService } from "./SimilarityService";
 import { upsertMatch } from "@/lib/db/repositories/job-repo";
-import { normalizedJobSchema, resumeSchema } from "@/lib/ai/schemas";
+import { candidateProfileSchema, normalizedJobSchema, resumeSchema } from "@/lib/ai/schemas";
 import { writeSystemLog } from "@/lib/db/repositories/ai-repo";
 import { tasks } from "@trigger.dev/sdk";
 
@@ -47,15 +47,6 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
   await writeSystemLog("matching_started", { jobId }, "job", jobId);
 
   try {
-    const { count: existingMatchesCount, error: existingMatchesError } = await db
-    .from("job_matches")
-    .select("*", { count: "exact", head: true })
-    .eq("job_id", jobId);
-    if (existingMatchesError) throw existingMatchesError;
-    if ((existingMatchesCount ?? 0) > 0) {
-      return { processedUsers: 0, matchesCreated: 0, notificationsQueued: 0 };
-    }
-
   const { data: jobRow, error: jobError } = await db
     .from("jobs")
     .select("id,company_id,title,apply_url,normalized_json")
@@ -87,7 +78,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
     const [{ data: profileRow }, { data: profileEmbeddingRow }, { data: userRow }] = await Promise.all([
       db
         .from("profiles")
-        .select("resume_json,current_role,years_of_experience,skills,preferred_roles,preferred_locations,minimum_notification_score")
+        .select("resume_json,candidate_profile_json,current_role,years_of_experience,skills,preferred_roles,preferred_locations,minimum_notification_score")
         .eq("user_id", userId)
         .maybeSingle(),
       db.from("profile_embeddings").select("embedding").eq("user_id", userId).maybeSingle(),
@@ -99,34 +90,46 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
     }
 
     const resume = resumeSchema.parse(profileRow.resume_json);
+    const candidateProfile = candidateProfileSchema.parse((profileRow.candidate_profile_json ?? {}) as Record<string, unknown>);
     const resumeEmbedding = parseEmbedding(profileEmbeddingRow.embedding);
     const cosine = similarityService.cosineSimilarity(resumeEmbedding, jobEmbedding);
-    const semanticSimilarity = Math.max(0, Math.min(1, (cosine + 1) / 2));
+    const semanticSimilarity = Math.max(0, Math.min(1, cosine));
 
     const requiredSkills = normalizedJob.required_skills ?? [];
-    const matchedSkills = countOverlap(resume.skills ?? [], requiredSkills);
-    const skillScore = requiredSkills.length === 0 ? 30 : Math.round((matchedSkills / requiredSkills.length) * 30);
+    const candidateSkills = [...(candidateProfile.skills ?? []), ...(candidateProfile.technologies ?? [])];
+    const matchedSkills = countOverlap(candidateSkills, requiredSkills);
+    const skillScore =
+      requiredSkills.length === 0
+        ? 0
+        : Math.round((matchedSkills / requiredSkills.length) * 30);
 
-    const preferredRoles = profileRow?.preferred_roles ?? [];
-    const roleSignal = [...preferredRoles, resume.current_role ?? ""].filter(Boolean);
+    const preferredRoles = [...(profileRow?.preferred_roles ?? []), ...(candidateProfile.preferred_roles ?? [])];
+    const roleSignal = [...preferredRoles, candidateProfile.current_role ?? resume.current_role ?? ""].filter(Boolean);
+    const normalizedRole = (normalizedJob.role ?? "").trim().toLowerCase();
     const roleScore =
-      roleSignal.some((role) => role.toLowerCase() === (normalizedJob.role ?? "").toLowerCase())
+      !normalizedRole
+        ? 0
+        : roleSignal.some((role) => role.toLowerCase() === normalizedRole)
         ? 20
-        : roleSignal.some((role) => role.toLowerCase().includes((normalizedJob.role ?? "").toLowerCase()))
+        : roleSignal.some((role) => role.toLowerCase().includes(normalizedRole))
           ? 15
           : 0;
 
     const requiredExperience = normalizedJob.experience_required ?? 0;
-    const userExperience = resume.years_of_experience ?? 0;
+    const userExperience = candidateProfile.years_of_experience ?? resume.years_of_experience ?? 0;
     const experienceScore =
       requiredExperience <= 0
-        ? 15
+        ? 0
         : userExperience >= requiredExperience
           ? 15
           : Math.max(0, Math.round((userExperience / requiredExperience) * 15));
 
     const jobLocations = normalizedJob.locations ?? [];
-    const resumeLocations = [...(resume.locations ?? []), ...(profileRow?.preferred_locations ?? [])];
+    const resumeLocations = [
+      ...(resume.locations ?? []),
+      ...(profileRow?.preferred_locations ?? []),
+      ...(candidateProfile.preferred_locations ?? []),
+    ];
     const locationScore =
       jobLocations.some(isRemoteLocation) || countOverlap(resumeLocations, jobLocations) > 0
         ? 10

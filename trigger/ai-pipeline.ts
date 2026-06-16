@@ -1,5 +1,5 @@
 import { logger, task, tasks } from "@trigger.dev/sdk";
-import { parseResume, normalizeJob } from "../src/lib/ai/openai-service";
+import { parseCandidateProfile, parseResume, normalizeJob } from "../src/lib/ai/openai-service";
 import { getDbClientOrThrow } from "../src/lib/db/client";
 import { getProfileByUserId, upsertProfile } from "../src/lib/db/repositories/profile-repo";
 import { getTrackedCompanies } from "../src/lib/db/repositories/company-repo";
@@ -78,6 +78,7 @@ export const generateResumeEmbeddingTask = task({
       trackedCompanies: trackedCompanies.map((company) => company.name),
     });
     try {
+      const candidateProfile = await parseCandidateProfile(embeddingText);
       const embedding = await generateFastEmbedEmbedding(embeddingText);
       await db.from("profile_embeddings").upsert({
         user_id: payload.userId,
@@ -90,6 +91,7 @@ export const generateResumeEmbeddingTask = task({
       });
       await upsertProfile({
         user_id: payload.userId,
+        candidate_profile_json: candidateProfile,
         embedding_status: "COMPLETED",
         embedding_updated_at: new Date().toISOString(),
       });

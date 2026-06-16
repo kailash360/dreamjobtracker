@@ -131,6 +131,24 @@ async function runJobAiPipeline(jobId, description) {
   console.info(`[ai-pipeline] queued process-job-ai-task runId=${handle.id} jobId=${jobId}`);
 }
 
+async function runJobAiPipelineInBatches(queue, batchSize) {
+  if (!Array.isArray(queue) || queue.length === 0) return;
+  const size = Math.max(1, batchSize);
+  for (let idx = 0; idx < queue.length; idx += size) {
+    const batch = queue.slice(idx, idx + size);
+    await Promise.all(
+      batch.map(async (item) => {
+        try {
+          await runJobAiPipeline(item.jobId, item.description);
+        } catch (error) {
+          console.warn(`[${item.companyName}] ai-pipeline failed for job ${item.jobId}: ${stringifyError(error)}`);
+        }
+      }),
+    );
+    console.info(`[ai-pipeline] queued batch ${Math.min(idx + size, queue.length)}/${queue.length}`);
+  }
+}
+
 async function upsertJobByNaturalKey(db, payload) {
   const { data: existing, error: existingError } = await db
     .from("jobs")
@@ -517,6 +535,7 @@ export async function runIngestionJob() {
   const serviceRoleKey = getEnv("SUPABASE_SERVICE_ROLE_KEY");
   const maxCompanies = parsePositiveIntEnv("INGEST_MAX_COMPANIES", 100);
   const lookbackMinutes = parsePositiveIntEnv("INGEST_LOOKBACK_MINUTES", 60);
+  const aiBatchSize = parsePositiveIntEnv("INGEST_AI_BATCH_SIZE", 10);
   const lookbackStartMs = Date.now() - lookbackMinutes * 60 * 1000;
   const smtpHost = process.env.SMTP_HOST ?? null;
   const smtpPort = Number(process.env.SMTP_PORT ?? "587");
@@ -592,6 +611,7 @@ export async function runIngestionJob() {
   let totalNewJobs = 0;
   const notificationStats = { totalEmailsSent: 0, totalEmailFailures: 0 };
   const failures = [];
+  const aiPipelineQueue = [];
 
   const notDueCount = runStatsByCompany.filter((stat) => stat.status === "skipped_not_due").length;
   console.log(`Found ${activeCompanies.length} active companies`);
@@ -653,11 +673,11 @@ export async function runIngestionJob() {
 
         const writeResult = await upsertJobByNaturalKey(db, payload);
 
-        try {
-          await runJobAiPipeline(writeResult.id, rawHtml);
-        } catch (aiError) {
-          console.warn(`[${company.name}] ai-pipeline failed for job ${writeResult.id}: ${stringifyError(aiError)}`);
-        }
+        aiPipelineQueue.push({
+          jobId: writeResult.id,
+          description: rawHtml,
+          companyName: company.name,
+        });
 
         companyUpserted += 1;
         if (writeResult.isNew) {
@@ -673,27 +693,9 @@ export async function runIngestionJob() {
               payload: job.rawJson ?? {},
             });
           }
-          await sendNewJobEmails({
-            db,
-            company,
-            ingestionRunId: connectorRunId,
-            jobRecord: {
-              jobId: writeResult.id,
-              externalJobId: payload.external_job_id,
-              title: payload.title,
-              location: payload.location,
-              postedAt: payload.posted_at,
-              applyUrl: payload.apply_url,
-            },
-            smtpConfig: {
-              smtpHost,
-              smtpPort,
-              smtpUser,
-              smtpPass,
-              smtpFrom,
-            },
-            stats: notificationStats,
-          });
+          // Strict notification mode:
+          // Do not send/create subscriber notifications during ingestion.
+          // Notifications must only come from match pipeline after full analysis.
         }
         if (connectorRunId) {
           await db.from("job_logs").insert({
@@ -796,6 +798,8 @@ export async function runIngestionJob() {
       console.error(`[${company.name}] failed: ${message}`);
     }
   }
+
+  await runJobAiPipelineInBatches(aiPipelineQueue, aiBatchSize);
 
   console.log(
     `Ingestion finished. Total written jobs: ${totalUpserted}. Total new jobs detected: ${totalNewJobs}. Emails sent: ${notificationStats.totalEmailsSent}. Email failures: ${notificationStats.totalEmailFailures}`,
