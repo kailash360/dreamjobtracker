@@ -130,6 +130,12 @@ function isMicrosoftCustomCompany(company) {
   return adapterKey.includes("microsoft");
 }
 
+function isGoogleCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("google");
+}
+
 function getCustomNewJobWindowMs() {
   return CUSTOM_NEW_JOB_WINDOW_MS;
 }
@@ -1301,6 +1307,73 @@ async function fetchMicrosoftCustomJobs(company) {
   return detailEnriched;
 }
 
+async function fetchGoogleCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const response = await fetch(careerUrl, {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "text/html,application/xhtml+xml",
+      "accept-language": "en-US,en;q=0.9",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Google custom request failed (${response.status})`);
+  }
+
+  const html = await response.text();
+  const jobs = [];
+  const matches = [
+    ...html.matchAll(/href="(jobs\/results\/(\d+)[^"]*)"[^>]*aria-label="Learn more about ([^"]+)"/gi),
+  ];
+
+  for (const [, href, externalId, ariaTitle] of matches) {
+    const applyUrl = absoluteUrlOrFallback(href, careerUrl);
+    jobs.push({
+      externalJobId: safeText(externalId, ""),
+      title: safeText(ariaTitle, "Untitled role"),
+      location: null,
+      description: "",
+      applyUrl,
+      postedAt: null,
+      rawJson: {
+        href: applyUrl,
+        parser: "google-careers-results",
+      },
+    });
+  }
+
+  const dedup = new Map();
+  for (const job of jobs) {
+    if (!job.externalJobId) continue;
+    if (!dedup.has(job.externalJobId)) dedup.set(job.externalJobId, job);
+  }
+  const listingJobs = [...dedup.values()];
+
+  // Enrich with detail page HTML for full job description context.
+  const enrichedJobs = await Promise.all(
+    listingJobs.map(async (job) => {
+      const detailHtml = await fetchDetailHtml(job.applyUrl);
+      if (!detailHtml.trim()) return job;
+
+      const locationMatch = /_place_[^<]*<\/[^>]+>\s*([^<\n]+(?:;[^<\n]+)*)/i.exec(detailHtml);
+      const location = safeText(locationMatch?.[1], "") || job.location;
+
+      return {
+        ...job,
+        location,
+        description: detailHtml,
+        rawJson: {
+          ...(job.rawJson ?? {}),
+          detail_fetch: "success",
+        },
+      };
+    }),
+  );
+
+  return enrichedJobs;
+}
+
 async function fetchGenericCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -1347,6 +1420,9 @@ function resolveCustomAdapter(company) {
   }
   if (adapterKey.includes("microsoft")) {
     return fetchMicrosoftCustomJobs;
+  }
+  if (adapterKey.includes("google")) {
+    return fetchGoogleCustomJobs;
   }
   return fetchGenericCustomJobs;
 }
