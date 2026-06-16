@@ -633,11 +633,13 @@ export async function runIngestionJob() {
       let companyNewJobs = 0;
 
       for (const job of recentJobs) {
+        const rawHtml = typeof job.description === "string" ? job.description : "";
         const payload = {
           company_id: company.id,
           title: safeText(job.title, "Untitled role"),
           location: job.location ?? null,
-          description: job.description ?? "",
+          description: rawHtml,
+          raw_html: rawHtml,
           apply_url: safeText(job.applyUrl, company.career_url),
           posted_at: job.postedAt ?? new Date().toISOString(),
           raw_json: job.rawJson ?? {},
@@ -652,7 +654,7 @@ export async function runIngestionJob() {
         const writeResult = await upsertJobByNaturalKey(db, payload);
 
         try {
-          await runJobAiPipeline(writeResult.id, payload.description);
+          await runJobAiPipeline(writeResult.id, rawHtml);
         } catch (aiError) {
           console.warn(`[${company.name}] ai-pipeline failed for job ${writeResult.id}: ${stringifyError(aiError)}`);
         }

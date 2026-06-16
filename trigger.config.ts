@@ -6,6 +6,14 @@ export default defineConfig({
   maxDuration: 3600,
   dirs: ["./trigger"],
   build: {
-    external: ["fastembed", "onnxruntime-node"],
+    external: [
+      "onnxruntime-node",
+      "@anush008/tokenizers",
+      "@anush008/tokenizers-linux-x64-gnu",
+      "@anush008/tokenizers-darwin-arm64",
+      "@anush008/tokenizers-darwin-x64",
+      "@anush008/tokenizers-win32-x64-msvc",
+      "@anush008/tokenizers-win32-arm64-msvc",
+    ],
   },
 });

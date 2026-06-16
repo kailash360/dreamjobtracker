@@ -43,6 +43,9 @@ export interface JobRow {
   title: string;
   location: string | null;
   description: string | null;
+  raw_html?: string | null;
+  clean_text?: string | null;
+  embedding_text?: string | null;
   apply_url: string;
   posted_at: string | null;
   raw_json: Json | null;

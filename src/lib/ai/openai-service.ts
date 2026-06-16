@@ -7,7 +7,6 @@ import {
   resumeSchema,
 } from "./schemas";
 import { getRuntimeConfig } from "@/lib/runtime/config";
-import { FastEmbedService } from "@/lib/embeddings/FastEmbedService";
 
 function extractJsonFromText(raw: string): unknown {
   try {
@@ -103,6 +102,7 @@ export async function normalizeJob(description: string): Promise<NormalizedJobJs
 }
 
 export async function generateEmbedding(text: string): Promise<number[]> {
+  const { FastEmbedService } = await import("@/lib/embeddings/FastEmbedService");
   const embedder = new FastEmbedService();
   return embedder.generateEmbedding(text);
 }

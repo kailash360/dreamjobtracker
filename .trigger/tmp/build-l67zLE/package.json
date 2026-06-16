@@ -1,0 +1,21 @@
+{
+  "dependencies": {
+    "@anush008/tokenizers": "0.0.0",
+    "import-in-the-middle": "1.15.0",
+    "onnxruntime-node": "1.21.0"
+  },
+  "devDependencies": {
+  },
+  "name": "dreamjobtracker",
+  "peerDependencies": {
+  },
+  "private": true,
+  "scripts": {
+  },
+  "trustedDependencies": [
+    "@anush008/tokenizers",
+    "import-in-the-middle",
+    "onnxruntime-node"
+  ],
+  "version": "0.1.0"
+}

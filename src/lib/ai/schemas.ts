@@ -12,11 +12,17 @@ export const resumeSchema = z.object({
 });
 
 export const normalizedJobSchema = z.object({
+  title: z.string().default(""),
   role: z.string().default(""),
   department: z.string().default(""),
+  location: z.string().default(""),
   seniority: z.string().default(""),
   required_skills: z.array(z.string()).default([]),
   preferred_skills: z.array(z.string()).default([]),
+  technologies: z.array(z.string()).default([]),
+  languages: z.array(z.string()).default([]),
+  education_requirements: z.array(z.string()).default([]),
+  responsibilities: z.array(z.string()).default([]),
   locations: z.array(z.string()).default([]),
   experience_required: z.number().int().nonnegative().default(0),
   employment_type: z.string().default(""),

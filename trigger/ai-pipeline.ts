@@ -1,5 +1,5 @@
 import { logger, task, tasks } from "@trigger.dev/sdk";
-import { parseResume, normalizeJob, generateEmbedding } from "../src/lib/ai/openai-service";
+import { parseResume, normalizeJob } from "../src/lib/ai/openai-service";
 import { getDbClientOrThrow } from "../src/lib/db/client";
 import { getProfileByUserId, upsertProfile } from "../src/lib/db/repositories/profile-repo";
 import { getTrackedCompanies } from "../src/lib/db/repositories/company-repo";
@@ -8,12 +8,14 @@ import {
   FASTEMBED_DIMENSION,
   FASTEMBED_MODEL_NAME,
   buildCandidateProfileEmbeddingText,
-  buildJobEmbeddingText,
   padEmbeddingToLegacyDimension,
 } from "../src/lib/embeddings/EmbeddingService";
 import type { NormalizedJobJson, ResumeJson } from "../src/lib/ai/schemas";
 import { resumeSchema } from "../src/lib/ai/schemas";
 import { matchUsersForJob } from "../src/lib/matching/match-users-for-job";
+import { generateFastEmbedEmbedding } from "./fastembed-service";
+import { cleanJobContent } from "../src/lib/jobs/job-content-cleaner";
+import { buildJobEmbeddingDocument } from "../src/lib/jobs/JobEmbeddingBuilder";
 
 function getTaskErrorMessage(error: unknown) {
   if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
@@ -76,7 +78,7 @@ export const generateResumeEmbeddingTask = task({
       trackedCompanies: trackedCompanies.map((company) => company.name),
     });
     try {
-      const embedding = await generateEmbedding(embeddingText);
+      const embedding = await generateFastEmbedEmbedding(embeddingText);
       await db.from("profile_embeddings").upsert({
         user_id: payload.userId,
         embedding,
@@ -144,13 +146,38 @@ export const processResumeTask = task({
   },
 });
 
-export const parseJobTask = task({
-  id: "parse-job-task",
+export const cleanJobContentTask = task({
+  id: "clean-job-content-task",
   retry: { maxAttempts: 3 },
-  run: async (payload: { jobId: string; description: string }) => {
+  run: async (payload: { jobId: string; rawHtml: string }) => {
     const db = getDbClientOrThrow();
     try {
-      const normalized = await normalizeJob(payload.description);
+      const cleanText = cleanJobContent(payload.rawHtml);
+      await db
+        .from("jobs")
+        .update({
+          raw_html: payload.rawHtml,
+          clean_text: cleanText,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", payload.jobId);
+      await writeSystemLog("job_content_cleaned", { jobId: payload.jobId }, "job", payload.jobId);
+      return { cleanText };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Job content cleaning failed";
+      await writeSystemLog("job_content_cleaning_failed", { jobId: payload.jobId, error: message }, "job", payload.jobId);
+      throw error;
+    }
+  },
+});
+
+export const normalizeJobTask = task({
+  id: "normalize-job-task",
+  retry: { maxAttempts: 3 },
+  run: async (payload: { jobId: string; cleanText: string }) => {
+    const db = getDbClientOrThrow();
+    try {
+      const normalized = await normalizeJob(payload.cleanText);
       await db
         .from("jobs")
         .update({
@@ -173,17 +200,11 @@ export const parseJobTask = task({
 export const generateJobEmbeddingTask = task({
   id: "generate-job-embedding-task",
   retry: { maxAttempts: 3 },
-  run: async (payload: { jobId: string; description: string; normalized: NormalizedJobJson }) => {
+  run: async (payload: { jobId: string; normalized: NormalizedJobJson }) => {
     const db = getDbClientOrThrow();
     try {
-      const embeddingText = buildJobEmbeddingText({
-        role: payload.normalized.role,
-        requiredSkills: payload.normalized.required_skills,
-        preferredSkills: payload.normalized.preferred_skills,
-        locations: payload.normalized.locations,
-        description: payload.description,
-      });
-      const embedding = await generateEmbedding(embeddingText);
+      const embeddingText = buildJobEmbeddingDocument(payload.normalized);
+      const embedding = await generateFastEmbedEmbedding(embeddingText);
       await db.from("job_embeddings").upsert({
         job_id: payload.jobId,
         embedding: padEmbeddingToLegacyDimension(embedding),
@@ -196,6 +217,7 @@ export const generateJobEmbeddingTask = task({
         .from("jobs")
         .update({
           embedding_status: "completed",
+          embedding_text: embeddingText,
           updated_at: new Date().toISOString(),
           model_version: "BAAI/bge-small-en-v1.5",
         })
@@ -215,15 +237,24 @@ export const processJobAiTask = task({
   id: "process-job-ai-task",
   retry: { maxAttempts: 3 },
   run: async (payload: { jobId: string; description: string }) => {
-    const parseResult = await tasks.triggerAndWait<typeof parseJobTask>(parseJobTask.id, payload);
-    if (!parseResult.ok) {
-      throw new Error(getTaskErrorMessage(parseResult.error));
+    const cleanResult = await tasks.triggerAndWait<typeof cleanJobContentTask>(cleanJobContentTask.id, {
+      jobId: payload.jobId,
+      rawHtml: payload.description,
+    });
+    if (!cleanResult.ok) {
+      throw new Error(getTaskErrorMessage(cleanResult.error));
+    }
+    const normalizeResult = await tasks.triggerAndWait<typeof normalizeJobTask>(normalizeJobTask.id, {
+      jobId: payload.jobId,
+      cleanText: cleanResult.output.cleanText,
+    });
+    if (!normalizeResult.ok) {
+      throw new Error(getTaskErrorMessage(normalizeResult.error));
     }
 
     const embeddingResult = await tasks.triggerAndWait<typeof generateJobEmbeddingTask>(generateJobEmbeddingTask.id, {
       jobId: payload.jobId,
-      description: payload.description,
-      normalized: parseResult.output,
+      normalized: normalizeResult.output,
     });
     if (!embeddingResult.ok) {
       throw new Error(getTaskErrorMessage(embeddingResult.error));

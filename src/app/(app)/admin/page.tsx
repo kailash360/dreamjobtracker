@@ -149,6 +149,7 @@ export default async function AdminPage() {
         <div style={{ display: "flex", gap: 12 }}>
           <Link href="/admin/feature-flags">Open Feature Flags</Link>
           <Link href="/admin/matching">Open Matching Metrics</Link>
+          <Link href="/admin/jobs">Open Jobs Debug</Link>
         </div>
       </section>
       <p style={{ marginTop: 12 }}>
