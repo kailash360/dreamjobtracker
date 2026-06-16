@@ -14,6 +14,10 @@ type CompanySearchResponse = {
   companies?: CompanyRow[];
 };
 
+function sortCompaniesByName(companies: CompanyRow[]) {
+  return [...companies].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+}
+
 export function SubscriptionManager({ initialTrackedCompanies, initialAllCompanies }: SubscriptionManagerProps) {
   const [trackedCompanies, setTrackedCompanies] = useState<CompanyRow[]>(initialTrackedCompanies);
   const [allCompanies] = useState<CompanyRow[]>(initialAllCompanies);
@@ -47,7 +51,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
         setError(payload.error ?? "Unable to search companies.");
         return;
       }
-      setSearchResults(payload.companies ?? []);
+      setSearchResults(sortCompaniesByName(payload.companies ?? []));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to search companies.");
     } finally {
@@ -71,7 +75,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
       }
       setTrackedCompanies((previous) => {
         if (previous.some((item) => item.id === company.id)) return previous;
-        return [company, ...previous];
+        return sortCompaniesByName([company, ...previous]);
       });
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to subscribe.");
@@ -94,7 +98,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
         setError(payload.error ?? "Unable to unsubscribe.");
         return;
       }
-      setTrackedCompanies((previous) => previous.filter((company) => company.id !== companyId));
+      setTrackedCompanies((previous) => sortCompaniesByName(previous.filter((company) => company.id !== companyId)));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to unsubscribe.");
     } finally {

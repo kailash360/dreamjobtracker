@@ -19,11 +19,15 @@ const mockCompanies: CompanyRow[] = [
 ];
 const mockUserCompanies = new Map<string, Set<string>>();
 
+function sortCompaniesByName(companies: CompanyRow[]) {
+  return [...companies].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+}
+
 export async function searchCompanies(query: string): Promise<CompanyRow[]> {
   const db = getDbClient();
   if (!db) {
     const lowered = query.trim().toLowerCase();
-    return mockCompanies.filter((company) => company.name.toLowerCase().includes(lowered));
+    return sortCompaniesByName(mockCompanies.filter((company) => company.name.toLowerCase().includes(lowered)));
   }
 
   const { data, error } = await db
@@ -31,6 +35,7 @@ export async function searchCompanies(query: string): Promise<CompanyRow[]> {
     .select("*")
     .ilike("name", `%${query}%`)
     .eq("is_active", true)
+    .order("name", { ascending: true })
     .limit(20);
   if (error) throw error;
   return (data ?? []) as CompanyRow[];
@@ -40,7 +45,7 @@ export async function getTrackedCompanies(userId: string): Promise<CompanyRow[]>
   const db = getDbClient();
   if (!db) {
     const tracked = mockUserCompanies.get(userId) ?? new Set<string>();
-    return mockCompanies.filter((company) => tracked.has(company.id));
+    return sortCompaniesByName(mockCompanies.filter((company) => tracked.has(company.id)));
   }
 
   const { data, error } = await db
@@ -48,9 +53,10 @@ export async function getTrackedCompanies(userId: string): Promise<CompanyRow[]>
     .select("company_id, companies(*)")
     .eq("user_id", userId);
   if (error) throw error;
-  return (data ?? [])
+  const companies = (data ?? [])
     .map((row) => (row as { companies: CompanyRow[] | CompanyRow | null }).companies)
     .flatMap((companies) => (Array.isArray(companies) ? companies : companies ? [companies] : []));
+  return sortCompaniesByName(companies);
 }
 
 export async function followCompany(userId: string, companyId: string) {
@@ -123,7 +129,7 @@ export async function createCompany(input: {
 export async function listCompanies(limit = 25): Promise<CompanyRow[]> {
   const db = getDbClient();
   if (!db) {
-    return [...mockCompanies].slice(0, limit);
+    return sortCompaniesByName(mockCompanies).slice(0, limit);
   }
 
   const { data, error } = await db
