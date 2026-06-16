@@ -124,6 +124,12 @@ function isAmazonCustomCompany(company) {
   return adapterKey.includes("amazon");
 }
 
+function isMicrosoftCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("microsoft");
+}
+
 function getCustomNewJobWindowMs() {
   return CUSTOM_NEW_JOB_WINDOW_MS;
 }
@@ -1185,6 +1191,116 @@ async function fetchAmazonCustomJobs(company) {
     .filter(Boolean);
 }
 
+async function fetchMicrosoftCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const parsedCareerUrl = new URL(careerUrl);
+  const domain = safeText(parsedCareerUrl.searchParams.get("domain"), "microsoft.com");
+  const hl = safeText(parsedCareerUrl.searchParams.get("hl"), "en");
+  const pageStarts = [0, 10];
+  const mergedJobs = [];
+
+  for (const start of pageStarts) {
+    const pageUrl = new URL(parsedCareerUrl.toString());
+    pageUrl.searchParams.set("start", String(start));
+    const response = await fetch(pageUrl.toString(), {
+      headers: {
+        "user-agent": SHARED_USER_AGENT,
+        accept: "application/json",
+        "accept-language": "en-US,en;q=0.9",
+        referer: "https://jobs.careers.microsoft.com/",
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`Microsoft custom request failed (${response.status})`);
+    }
+    const payload = await response.json();
+    const positions = Array.isArray(payload?.data?.positions) ? payload.data.positions : [];
+    for (const job of positions) {
+      const externalJobId = safeText(job?.id, "") || safeText(job?.displayJobId, "") || safeText(job?.atsJobId, "");
+      if (!externalJobId) continue;
+      const locationList = Array.isArray(job?.locations) ? job.locations : [];
+      const location = locationList.length > 0 ? safeText(locationList[0], null) : null;
+      const applyUrl = absoluteUrlOrFallback(safeText(job?.positionUrl, ""), "https://jobs.careers.microsoft.com/");
+      mergedJobs.push({
+        externalJobId,
+        title: safeText(job?.name, "Untitled role"),
+        location,
+        description: "",
+        applyUrl,
+        postedAt: toIsoOrNull(job?.postedTs) ?? toIsoOrNull(job?.creationTs),
+        rawJson: {
+          id: job?.id ?? null,
+          displayJobId: job?.displayJobId ?? null,
+          atsJobId: job?.atsJobId ?? null,
+          parser: "microsoft-pcsx-search",
+          start,
+        },
+      });
+    }
+  }
+
+  const dedup = new Map();
+  for (const job of mergedJobs) {
+    if (!dedup.has(job.externalJobId)) dedup.set(job.externalJobId, job);
+  }
+  const listJobs = [...dedup.values()];
+
+  const detailEnriched = await Promise.all(
+    listJobs.map(async (job) => {
+      const positionId = safeText(job.externalJobId, "");
+      if (!positionId) return job;
+
+      const detailUrl = `https://apply.careers.microsoft.com/api/pcsx/position_details?position_id=${encodeURIComponent(positionId)}&domain=${encodeURIComponent(domain)}&hl=${encodeURIComponent(hl)}`;
+      try {
+        const response = await fetch(detailUrl, {
+          headers: {
+            "user-agent": SHARED_USER_AGENT,
+            accept: "application/json",
+            "accept-language": "en-US,en;q=0.9",
+            referer: "https://jobs.careers.microsoft.com/",
+          },
+        });
+        if (!response.ok) return job;
+        const payload = await response.json();
+        const detail = payload?.data ?? null;
+        if (!detail || typeof detail !== "object") return job;
+
+        const detailedLocation =
+          safeText(detail.location, "") ||
+          (Array.isArray(detail.locations) && detail.locations.length > 0 ? safeText(detail.locations[0], "") : "") ||
+          null;
+        const description = safeText(detail.jobDescription, "") || job.description;
+
+        return {
+          ...job,
+          title: safeText(detail.name, "") || job.title,
+          location: detailedLocation || job.location,
+          description,
+          applyUrl:
+            absoluteUrlOrFallback(safeText(detail.publicUrl, ""), "https://apply.careers.microsoft.com/") ||
+            absoluteUrlOrFallback(safeText(detail.positionUrl, ""), "https://apply.careers.microsoft.com/") ||
+            job.applyUrl,
+          postedAt: toIsoOrNull(detail.postedTs) ?? job.postedAt,
+          rawJson: {
+            ...(job.rawJson ?? {}),
+            detail_fetch: "microsoft-position-details",
+            work_location_option: detail.workLocationOption ?? null,
+            employment_type:
+              Array.isArray(detail.efcustomTextEmploymentType) && detail.efcustomTextEmploymentType.length > 0
+                ? safeText(detail.efcustomTextEmploymentType[0], "")
+                : null,
+          },
+        };
+      } catch {
+        return job;
+      }
+    }),
+  );
+
+  return detailEnriched;
+}
+
 async function fetchGenericCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -1228,6 +1344,9 @@ function resolveCustomAdapter(company) {
   }
   if (adapterKey.includes("amazon")) {
     return fetchAmazonCustomJobs;
+  }
+  if (adapterKey.includes("microsoft")) {
+    return fetchMicrosoftCustomJobs;
   }
   return fetchGenericCustomJobs;
 }
