@@ -946,6 +946,81 @@ function parseNutanixJobsFromHtml(html, careerUrl) {
   return [...dedup.values()];
 }
 
+function parseXmlLocEntries(xml) {
+  if (!xml || typeof xml !== "string") return [];
+  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/gi)].map((match) => safeText(match[1], "")).filter(Boolean);
+}
+
+function parseNutanixJobsFromUrls(urls, careerUrl) {
+  const jobs = [];
+  for (const rawUrl of urls) {
+    const applyUrl = normalizeNutanixApplyUrl(rawUrl, careerUrl);
+    const roleId = /\/en\/jobs\/(\d+)\//i.exec(applyUrl)?.[1] ?? null;
+    const slug = /\/en\/jobs\/\d+\/([^/?#]+)/i.exec(applyUrl)?.[1] ?? "";
+    if (!roleId) continue;
+    jobs.push({
+      externalJobId: roleId,
+      title: slug ? slug.replace(/-/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()) : `Nutanix Role ${roleId}`,
+      location: null,
+      description: "",
+      applyUrl,
+      postedAt: null,
+      rawJson: { roleId, slug, parser: "nutanix-sitemap" },
+    });
+  }
+
+  const dedup = new Map();
+  for (const job of jobs) {
+    if (!dedup.has(job.externalJobId)) dedup.set(job.externalJobId, job);
+  }
+  return [...dedup.values()];
+}
+
+async function fetchNutanixJobsFromSitemap(careerUrl) {
+  const baseUrl = new URL(careerUrl);
+  const sitemapUrl = `${baseUrl.origin.replace(/\/+$/, "")}/sitemap.xml`;
+  const rootResponse = await fetch(sitemapUrl, {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "application/xml,text/xml;q=0.9,*/*;q=0.8",
+      "accept-language": "en-US,en;q=0.9",
+    },
+  });
+  if (!rootResponse.ok) return [];
+
+  const rootXml = await rootResponse.text();
+  const sitemapEntries = parseXmlLocEntries(rootXml);
+  const nestedSitemapUrls = sitemapEntries.filter((entry) => /sitemap/i.test(entry));
+  const directJobUrls = sitemapEntries.filter((entry) => /\/en\/jobs\/\d+\//i.test(entry));
+  if (directJobUrls.length > 0) {
+    return parseNutanixJobsFromUrls(directJobUrls, careerUrl);
+  }
+
+  const collectedJobUrls = [];
+  for (const nestedUrl of nestedSitemapUrls.slice(0, 8)) {
+    try {
+      const nestedResponse = await fetch(nestedUrl, {
+        headers: {
+          "user-agent": SHARED_USER_AGENT,
+          accept: "application/xml,text/xml;q=0.9,*/*;q=0.8",
+          "accept-language": "en-US,en;q=0.9",
+        },
+      });
+      if (!nestedResponse.ok) continue;
+      const nestedXml = await nestedResponse.text();
+      const nestedEntries = parseXmlLocEntries(nestedXml);
+      for (const entry of nestedEntries) {
+        if (/\/en\/jobs\/\d+\//i.test(entry)) {
+          collectedJobUrls.push(entry);
+        }
+      }
+    } catch {
+      // Ignore nested sitemap fetch errors and continue.
+    }
+  }
+  return parseNutanixJobsFromUrls(collectedJobUrls, careerUrl);
+}
+
 async function fetchNutanixCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -959,10 +1034,19 @@ async function fetchNutanixCustomJobs(company) {
     },
   });
   if (!response.ok) {
+    const sitemapJobs = await fetchNutanixJobsFromSitemap(careerUrl);
+    if (sitemapJobs.length > 0) {
+      return sitemapJobs;
+    }
     throw new Error(`Nutanix custom request failed (${response.status})`);
   }
   const html = await response.text();
-  return parseNutanixJobsFromHtml(html, careerUrl);
+  const htmlJobs = parseNutanixJobsFromHtml(html, careerUrl);
+  if (htmlJobs.length > 0) return htmlJobs;
+
+  const sitemapJobs = await fetchNutanixJobsFromSitemap(careerUrl);
+  if (sitemapJobs.length > 0) return sitemapJobs;
+  return [];
 }
 
 async function fetchGenericCustomJobs(company) {
