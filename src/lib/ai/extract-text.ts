@@ -55,7 +55,14 @@ export async function extractTextFromFile(file: File): Promise<string> {
     throw new Error("Failed to parse PDF: unsupported pdf-parse runtime shape.");
   }
 
-  const mammoth = await runtimeImport("mammoth");
-  const result = await mammoth.extractRawText({ buffer });
-  return result.value.trim();
+  const mammoth = (await runtimeImport("mammoth")) as {
+    extractRawText?: (input: { buffer: Buffer }) => Promise<{ value?: string }>;
+    default?: { extractRawText?: (input: { buffer: Buffer }) => Promise<{ value?: string }> };
+  };
+  const extractRawText = mammoth.extractRawText ?? mammoth.default?.extractRawText;
+  if (!extractRawText) {
+    throw new Error("Failed to parse DOCX: unsupported mammoth runtime shape.");
+  }
+  const result = await extractRawText({ buffer });
+  return result.value?.trim() ?? "";
 }
