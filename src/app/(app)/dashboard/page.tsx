@@ -3,12 +3,28 @@ import { getAuthContext } from "@/lib/auth/session";
 import { getTrackedCompanies } from "@/lib/db/repositories/company-repo";
 import { listUserMatches } from "@/lib/db/repositories/job-repo";
 import { getUserNotifications } from "@/lib/notifications/service";
+import { getDbClient } from "@/lib/db/client";
 
 export default async function DashboardPage() {
   const { user } = await getAuthContext();
   const trackedCompanies = user ? await getTrackedCompanies(user.id) : [];
   const matches = user ? await listUserMatches(user.id) : [];
   const notifications = user ? await getUserNotifications(user.id) : [];
+  const companyIds = [
+    ...new Set(
+      matches
+        .map((match) => (match as { jobs?: { company_id?: string | null } }).jobs?.company_id)
+        .filter((value): value is string => Boolean(value)),
+    ),
+  ];
+  let companyNameById = new Map<string, string>();
+  if (companyIds.length > 0) {
+    const db = getDbClient();
+    if (db) {
+      const { data: companies } = await db.from("companies").select("id,name").in("id", companyIds);
+      companyNameById = new Map((companies ?? []).map((company) => [company.id as string, company.name as string]));
+    }
+  }
   const avgScore =
     matches.length > 0
       ? Math.round(
@@ -59,7 +75,13 @@ export default async function DashboardPage() {
             ) : (
               matches.slice(0, 5).map((match) => (
                 <tr key={match.id}>
-                  <td>{(match as { jobs?: { company_id?: string } }).jobs?.company_id ?? "Tracked company"}</td>
+                  <td>
+                    {(() => {
+                      const companyId = (match as { jobs?: { company_id?: string | null } }).jobs?.company_id ?? null;
+                      if (!companyId) return "Tracked company";
+                      return companyNameById.get(companyId) ?? "Tracked company";
+                    })()}
+                  </td>
                   <td>{(match as { jobs?: { title?: string } }).jobs?.title ?? "Role"}</td>
                   <td>{(match as { jobs?: { location?: string } }).jobs?.location ?? "Unknown"}</td>
                   <td>

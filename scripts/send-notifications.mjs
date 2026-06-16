@@ -81,14 +81,147 @@ function formatMetricBreakdown(match) {
     return semantic == null ? null : Math.round(semantic * 25);
   })();
 
+  const rows = [
+    ["Metric", "Weight", "Score"],
+    ["Skill Match", "30", `${skillScore ?? "N/A"}/30`],
+    ["Role Match", "20", `${roleScore ?? "N/A"}/20`],
+    ["Experience Match", "15", `${experienceScore ?? "N/A"}/15`],
+    ["Location Match", "10", `${locationScore ?? "N/A"}/10`],
+    ["Semantic Match", "25", `${semanticScore ?? "N/A"}/25`],
+  ];
+
+  const widths = [0, 0, 0];
+  for (const row of rows) {
+    widths[0] = Math.max(widths[0], row[0].length);
+    widths[1] = Math.max(widths[1], row[1].length);
+    widths[2] = Math.max(widths[2], row[2].length);
+  }
+
+  const line = `+${"-".repeat(widths[0] + 2)}+${"-".repeat(widths[1] + 2)}+${"-".repeat(widths[2] + 2)}+`;
+  const formatted = rows.map(
+    (row) =>
+      `| ${row[0].padEnd(widths[0], " ")} | ${row[1].padEnd(widths[1], " ")} | ${row[2].padEnd(widths[2], " ")} |`,
+  );
+
+  return ["Score Breakdown (Weighted):", line, formatted[0], line, ...formatted.slice(1), line].join("\n");
+}
+
+function getMetricBreakdownRows(match) {
+  const scoreBreakdown = match?.score_breakdown;
+  const breakdown = scoreBreakdown && typeof scoreBreakdown === "object" ? scoreBreakdown : {};
+  const skillScore = toNumber(match?.skill_score) ?? toNumber(breakdown.skillScore);
+  const roleScore = toNumber(match?.role_score) ?? toNumber(breakdown.roleScore);
+  const experienceScore = toNumber(match?.experience_score) ?? toNumber(breakdown.experienceScore);
+  const locationScore = toNumber(match?.location_score) ?? toNumber(breakdown.locationScore);
+  const semanticScore = toNumber(breakdown.semanticScore) ?? (() => {
+    const semantic = toNumber(match?.semantic_similarity);
+    return semantic == null ? null : Math.round(semantic * 25);
+  })();
+
   return [
-    "Score Breakdown (Weighted):",
-    `- Skill Match (30%): ${skillScore ?? "N/A"}/30`,
-    `- Role Match (20%): ${roleScore ?? "N/A"}/20`,
-    `- Experience Match (15%): ${experienceScore ?? "N/A"}/15`,
-    `- Location Match (10%): ${locationScore ?? "N/A"}/10`,
-    `- Semantic Similarity (25%): ${semanticScore ?? "N/A"}/25`,
-  ].join("\n");
+    { metric: "Skill Match", weight: 30, score: skillScore, max: 30 },
+    { metric: "Role Match", weight: 20, score: roleScore, max: 20 },
+    { metric: "Experience Match", weight: 15, score: experienceScore, max: 15 },
+    { metric: "Location Match", weight: 10, score: locationScore, max: 10 },
+    { metric: "Semantic Match", weight: 25, score: semanticScore, max: 25 },
+  ];
+}
+
+function escapeHtml(input) {
+  return String(input)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function buildMatchEmailHtml(input) {
+  const { roleTitle, matchScore, postedAtLabel, timezone, breakdownRows, explanation, applyUrl } = input;
+  const rowsHtml = breakdownRows
+    .map(
+      (row) => `
+      <tr>
+        <td style="padding:10px 12px;border-bottom:1px solid #e5e7eb;color:#111827;">${escapeHtml(row.metric)}</td>
+        <td style="padding:10px 12px;border-bottom:1px solid #e5e7eb;color:#6b7280;text-align:center;">${row.weight}</td>
+        <td style="padding:10px 12px;border-bottom:1px solid #e5e7eb;color:#111827;text-align:center;">${row.score != null ? `${row.score}/${row.max}` : "N/A"}</td>
+      </tr>`,
+    )
+    .join("");
+
+  return `<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      @media only screen and (max-width: 600px) {
+        .email-shell {
+          padding: 12px !important;
+        }
+        .email-card {
+          border-radius: 10px !important;
+        }
+        .email-section {
+          padding-left: 14px !important;
+          padding-right: 14px !important;
+        }
+        .email-title {
+          font-size: 18px !important;
+        }
+        .email-copy {
+          font-size: 13px !important;
+        }
+        .email-cta {
+          display: block !important;
+          width: 100% !important;
+          text-align: center !important;
+          box-sizing: border-box !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="email-shell" style="margin:0;padding:24px;background:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
+    <table class="email-card" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:680px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;">
+      <tr>
+        <td class="email-section" style="padding:20px 24px;border-bottom:1px solid #e5e7eb;">
+          <h2 class="email-title" style="margin:0;font-size:20px;line-height:1.3;">New Job Match</h2>
+          <p class="email-copy" style="margin:8px 0 0;color:#6b7280;font-size:14px;">Role: <strong style="color:#111827;">${escapeHtml(roleTitle)}</strong></p>
+          <p class="email-copy" style="margin:6px 0 0;color:#6b7280;font-size:14px;">Opening Posted At (${escapeHtml(timezone)}): ${escapeHtml(postedAtLabel)}</p>
+        </td>
+      </tr>
+      <tr>
+        <td class="email-section" style="padding:18px 24px;">
+          <div style="display:inline-block;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:999px;padding:8px 12px;font-weight:600;font-size:13px;">
+            Match Score: ${escapeHtml(matchScore)}
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <td class="email-section" style="padding:0 24px 18px;">
+          <h3 class="email-copy" style="margin:0 0 10px;font-size:15px;">Score Breakdown (Weighted)</h3>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e5e7eb;border-radius:10px;border-collapse:separate;border-spacing:0;overflow:hidden;">
+            <tr style="background:#f9fafb;">
+              <th style="padding:10px 12px;text-align:left;font-size:12px;color:#6b7280;border-bottom:1px solid #e5e7eb;">Metric</th>
+              <th style="padding:10px 12px;text-align:center;font-size:12px;color:#6b7280;border-bottom:1px solid #e5e7eb;">Weight</th>
+              <th style="padding:10px 12px;text-align:center;font-size:12px;color:#6b7280;border-bottom:1px solid #e5e7eb;">Score</th>
+            </tr>
+            ${rowsHtml}
+          </table>
+        </td>
+      </tr>
+      <tr>
+        <td class="email-section" style="padding:0 24px 20px;">
+          <p class="email-copy" style="margin:0;color:#374151;font-size:14px;line-height:1.5;"><strong>Why matched:</strong> ${escapeHtml(explanation)}</p>
+        </td>
+      </tr>
+      <tr>
+        <td class="email-section" style="padding:0 24px 24px;">
+          <a class="email-cta" href="${escapeHtml(applyUrl)}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:11px 16px;border-radius:10px;font-weight:600;font-size:14px;">View Job & Apply</a>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
 }
 
 export async function runNotificationDispatch() {
@@ -148,7 +281,7 @@ export async function runNotificationDispatch() {
         .maybeSingle();
       const { data: job } = await supabase
         .from("jobs")
-        .select("title,apply_url,company_id")
+        .select("title,apply_url,company_id,posted_at")
         .eq("id", notification.job_id)
         .maybeSingle();
       const { data: match } = await supabase
@@ -168,11 +301,6 @@ export async function runNotificationDispatch() {
         continue;
       }
 
-      const semanticSimilarity = toNumber(match?.semantic_similarity);
-      const similarityPercent =
-        semanticSimilarity != null
-          ? Math.round(semanticSimilarity * 100)
-          : toNumber(match?.embedding_similarity);
       const matchScore =
         toNumber(match?.match_score) ??
         toNumber(match?.score) ??
@@ -183,21 +311,36 @@ export async function runNotificationDispatch() {
           toNumber(match?.location_score),
         ].reduce((sum, value) => sum + (value ?? 0), 0);
       const recipientTimezone = guessTimeZoneFromPreferredLocations(profile?.preferred_locations);
-      const recipientLocalTimestamp = formatRecipientLocalTimestamp(new Date().toISOString(), recipientTimezone);
+      const openingPostedTimestamp = formatRecipientLocalTimestamp(
+        job?.posted_at ?? notification.created_at ?? new Date().toISOString(),
+        recipientTimezone,
+      );
       const metricBreakdown = formatMetricBreakdown(match);
+      const breakdownRows = getMetricBreakdownRows(match);
+      const prettyMatchScore = matchScore != null ? `${Math.round(matchScore)}/100` : "N/A";
+      const plainTextBody = `Role: ${job.title}
+Match Score: ${prettyMatchScore}
+Opening Posted At (${recipientTimezone}): ${openingPostedTimestamp}
+${metricBreakdown}
+Explanation: ${match?.explanation ?? "A new opportunity matched your profile."}
+Apply: ${job.apply_url}`;
+      const htmlBody = buildMatchEmailHtml({
+        roleTitle: job.title,
+        matchScore: prettyMatchScore,
+        postedAtLabel: openingPostedTimestamp,
+        timezone: recipientTimezone,
+        breakdownRows,
+        explanation: match?.explanation ?? "A new opportunity matched your profile.",
+        applyUrl: job.apply_url,
+      });
 
       if (transporter) {
         const emailResult = await transporter.sendMail({
           from: smtpFrom,
           to: user.email,
           subject: `New Match: ${job.title}`,
-          text: `Role: ${job.title}
-Match Score: ${matchScore != null ? Math.round(matchScore) : "N/A"}
-Similarity: ${similarityPercent != null ? `${similarityPercent}%` : "N/A"}
-Sent At (Your Time - ${recipientTimezone}): ${recipientLocalTimestamp}
-${metricBreakdown}
-Explanation: ${match?.explanation ?? "A new opportunity matched your profile."}
-Apply: ${job.apply_url}`,
+          text: plainTextBody,
+          html: htmlBody,
         });
 
         await supabase
