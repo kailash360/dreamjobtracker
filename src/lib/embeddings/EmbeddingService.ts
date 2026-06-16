@@ -26,6 +26,34 @@ export function buildResumeEmbeddingText(input: {
     .join("\n");
 }
 
+export function buildCandidateProfileEmbeddingText(input: {
+  currentRole?: string;
+  yearsOfExperience?: number;
+  skills?: string[];
+  technologies?: string[];
+  companies?: string[];
+  education?: string[];
+  preferredRoles?: string[];
+  preferredLocations?: string[];
+  preferredJobTypes?: string[];
+  trackedCompanies?: string[];
+}) {
+  const sections = [
+    `Current Role:\n${input.currentRole ?? ""}`,
+    `Experience:\n${input.yearsOfExperience ?? 0} Years`,
+    `Skills:\n${(input.skills ?? []).join("\n")}`,
+    `Technologies:\n${(input.technologies ?? []).join("\n")}`,
+    `Companies:\n${(input.companies ?? []).join("\n")}`,
+    `Education:\n${(input.education ?? []).join("\n")}`,
+    `Preferred Roles:\n${(input.preferredRoles ?? []).join("\n")}`,
+    `Preferred Locations:\n${(input.preferredLocations ?? []).join("\n")}`,
+    `Preferred Job Types:\n${(input.preferredJobTypes ?? []).join("\n")}`,
+    `Tracked Companies:\n${(input.trackedCompanies ?? []).join("\n")}`,
+  ];
+
+  return sections.filter((section) => section.split("\n")[1]?.trim().length).join("\n\n").trim();
+}
+
 export function buildJobEmbeddingText(input: {
   role?: string;
   requiredSkills?: string[];

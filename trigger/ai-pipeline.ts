@@ -1,16 +1,19 @@
 import { logger, task, tasks } from "@trigger.dev/sdk";
 import { parseResume, normalizeJob, generateEmbedding } from "../src/lib/ai/openai-service";
 import { getDbClientOrThrow } from "../src/lib/db/client";
-import { upsertProfile } from "../src/lib/db/repositories/profile-repo";
+import { getProfileByUserId, upsertProfile } from "../src/lib/db/repositories/profile-repo";
+import { getTrackedCompanies } from "../src/lib/db/repositories/company-repo";
 import { logEmbeddingFailure, logParsingFailure, writeSystemLog } from "../src/lib/db/repositories/ai-repo";
 import {
   FASTEMBED_DIMENSION,
-  LEGACY_VECTOR_DIMENSION,
+  FASTEMBED_MODEL_NAME,
+  buildCandidateProfileEmbeddingText,
   buildJobEmbeddingText,
-  buildResumeEmbeddingText,
   padEmbeddingToLegacyDimension,
 } from "../src/lib/embeddings/EmbeddingService";
 import type { NormalizedJobJson, ResumeJson } from "../src/lib/ai/schemas";
+import { resumeSchema } from "../src/lib/ai/schemas";
+import { matchUsersForJob } from "../src/lib/matching/match-users-for-job";
 
 function getTaskErrorMessage(error: unknown) {
   if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
@@ -36,6 +39,7 @@ export const parseResumeTask = task({
         resume_json: parsed,
         resume_parse_status: "completed",
         resume_parse_retries: 0,
+        embedding_status: "PENDING",
         last_resume_parsed_at: new Date().toISOString(),
       });
       await writeSystemLog("resume_parsed", { userId: payload.userId }, "profile", payload.userId);
@@ -51,39 +55,73 @@ export const parseResumeTask = task({
 export const generateResumeEmbeddingTask = task({
   id: "generate-resume-embedding-task",
   retry: { maxAttempts: 3 },
-  run: async (payload: { userId: string; resumeText: string; parsed: ResumeJson }) => {
+  run: async (payload: { userId: string }) => {
+    const profile = await getProfileByUserId(payload.userId);
+    if (!profile) {
+      throw new Error("Profile not found for embedding regeneration");
+    }
+    const parsed = resumeSchema.parse((profile.resume_json ?? {}) as ResumeJson);
+    const trackedCompanies = await getTrackedCompanies(payload.userId);
     const db = getDbClientOrThrow();
-    const embeddingText = buildResumeEmbeddingText({
-      currentRole: payload.parsed.current_role,
-      yearsOfExperience: payload.parsed.years_of_experience,
-      skills: payload.parsed.skills,
-      technologies: payload.parsed.technologies,
-      locations: payload.parsed.locations,
-      summary: payload.parsed.summary,
+    const embeddingText = buildCandidateProfileEmbeddingText({
+      currentRole: profile.current_role ?? parsed.current_role,
+      yearsOfExperience: profile.years_of_experience ?? parsed.years_of_experience,
+      skills: profile.skills ?? parsed.skills,
+      technologies: parsed.technologies,
+      companies: parsed.companies,
+      education: parsed.education,
+      preferredRoles: profile.preferred_roles ?? [],
+      preferredLocations: profile.preferred_locations ?? [],
+      preferredJobTypes: profile.preferred_job_types ?? [],
+      trackedCompanies: trackedCompanies.map((company) => company.name),
     });
     try {
-      const embedding = await generateEmbedding(embeddingText || payload.resumeText);
+      const embedding = await generateEmbedding(embeddingText);
       await db.from("profile_embeddings").upsert({
         user_id: payload.userId,
-        embedding: padEmbeddingToLegacyDimension(embedding),
-        model: "BAAI/bge-small-en-v1.5",
+        embedding,
+        source_text: embeddingText,
+        model: FASTEMBED_MODEL_NAME,
         embedding_dim: FASTEMBED_DIMENSION,
         generated_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
+      await upsertProfile({
+        user_id: payload.userId,
+        embedding_status: "COMPLETED",
+        embedding_updated_at: new Date().toISOString(),
+      });
       await writeSystemLog(
         "embedding_generated",
-        { userId: payload.userId, sourceDimension: FASTEMBED_DIMENSION, storedDimension: LEGACY_VECTOR_DIMENSION },
+        { userId: payload.userId, sourceDimension: FASTEMBED_DIMENSION },
         "profile",
         payload.userId,
       );
       return { success: true };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Resume embedding generation failed";
-      await logEmbeddingFailure("profile", payload.userId, "BAAI/bge-small-en-v1.5", message);
+      await logEmbeddingFailure("profile", payload.userId, FASTEMBED_MODEL_NAME, message);
       await writeSystemLog("embedding_failed", { userId: payload.userId, error: message }, "profile", payload.userId);
+      await upsertProfile({
+        user_id: payload.userId,
+        embedding_status: "FAILED",
+      });
       throw error;
     }
+  },
+});
+
+export const regenerateCandidateProfileEmbeddingTask = task({
+  id: "regenerate-candidate-profile-embedding-task",
+  retry: { maxAttempts: 3 },
+  run: async (payload: { userId: string }) => {
+    const embeddingResult = await tasks.triggerAndWait<typeof generateResumeEmbeddingTask>(generateResumeEmbeddingTask.id, {
+      userId: payload.userId,
+    });
+    if (!embeddingResult.ok) {
+      throw new Error(getTaskErrorMessage(embeddingResult.error));
+    }
+    return { success: true };
   },
 });
 
@@ -98,8 +136,6 @@ export const processResumeTask = task({
     }
     const embeddingResult = await tasks.triggerAndWait<typeof generateResumeEmbeddingTask>(generateResumeEmbeddingTask.id, {
       userId: payload.userId,
-      resumeText: payload.resumeText,
-      parsed: parseResult.output,
     });
     if (!embeddingResult.ok) {
       throw new Error(getTaskErrorMessage(embeddingResult.error));
@@ -193,6 +229,41 @@ export const processJobAiTask = task({
       throw new Error(getTaskErrorMessage(embeddingResult.error));
     }
 
+    await tasks.trigger("match-users-for-job-task", { jobId: payload.jobId });
+
     return { success: true };
+  },
+});
+
+export const matchUsersForJobTask = task({
+  id: "match-users-for-job-task",
+  retry: { maxAttempts: 3 },
+  run: async (payload: { jobId: string }) => {
+    return matchUsersForJob(payload.jobId);
+  },
+});
+
+export const sendNotificationTask = task({
+  id: "send-notification-task",
+  retry: { maxAttempts: 3 },
+  run: async (payload: { userId: string; jobId: string }) => {
+    const db = getDbClientOrThrow();
+    const dedupKey = `match:${payload.jobId}:${payload.userId}`;
+    const { data: existingNotification } = await db
+      .from("notifications")
+      .select("id")
+      .eq("dedup_key", dedupKey)
+      .maybeSingle();
+    if (existingNotification?.id) {
+      return { queued: false };
+    }
+
+    await db.from("notifications").insert({
+      user_id: payload.userId,
+      job_id: payload.jobId,
+      status: "pending",
+      dedup_key: dedupKey,
+    });
+    return { queued: true };
   },
 });

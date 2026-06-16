@@ -146,7 +146,10 @@ export default async function AdminPage() {
       <section className="card" style={{ marginTop: 16 }}>
         <h3>Feature Flags</h3>
         <p className="muted">{flags.length} flags configured.</p>
-        <Link href="/admin/feature-flags">Open Feature Flags</Link>
+        <div style={{ display: "flex", gap: 12 }}>
+          <Link href="/admin/feature-flags">Open Feature Flags</Link>
+          <Link href="/admin/matching">Open Matching Metrics</Link>
+        </div>
       </section>
       <p style={{ marginTop: 12 }}>
         <span className="badge badge-dev">Under Development: user/company management tables, plan CRUD, and advanced charts</span>

@@ -1,6 +1,10 @@
 import { PageHeader } from "@/components/layout/app-shell";
+import { getAuthContext } from "@/lib/auth/session";
+import { NotificationPreferences } from "@/components/settings/notification-preferences";
 
 export default async function SettingsPage() {
+  const { profile } = await getAuthContext();
+
   return (
     <>
       <PageHeader title="Settings" subtitle="Configure alert behavior and minimum match score threshold." />
@@ -15,10 +19,7 @@ export default async function SettingsPage() {
           </button>
         </div>
       </section>
-      <section className="card" style={{ marginTop: 16 }}>
-        <h3>Minimum Match Score: 70</h3>
-        <input type="range" min={0} max={100} defaultValue={70} style={{ width: "100%" }} />
-      </section>
+      <NotificationPreferences profile={profile ?? null} />
     </>
   );
 }

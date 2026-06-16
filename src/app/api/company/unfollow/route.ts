@@ -1,5 +1,6 @@
 import { getAuthContext } from "@/lib/auth/session";
 import { unfollowCompany } from "@/lib/db/repositories/company-repo";
+import { tasks } from "@trigger.dev/sdk";
 
 export async function POST(request: Request) {
   const { user } = await getAuthContext();
@@ -13,5 +14,10 @@ export async function POST(request: Request) {
   }
 
   await unfollowCompany(user.id, payload.companyId);
+  await tasks.trigger(
+    "regenerate-candidate-profile-embedding-task",
+    { userId: user.id },
+    { idempotencyKey: `profile-embedding-${user.id}` },
+  );
   return Response.json({ success: true });
 }

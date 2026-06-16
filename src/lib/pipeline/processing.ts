@@ -6,9 +6,10 @@ import { upsertJob } from "@/lib/db/repositories/job-repo";
 import type { Json } from "@/types/db";
 import {
   FASTEMBED_DIMENSION,
+  FASTEMBED_MODEL_NAME,
   LEGACY_VECTOR_DIMENSION,
+  buildCandidateProfileEmbeddingText,
   buildJobEmbeddingText,
-  buildResumeEmbeddingText,
   padEmbeddingToLegacyDimension,
 } from "@/lib/embeddings/EmbeddingService";
 import { logEmbeddingFailure, logParsingFailure, writeSystemLog } from "@/lib/db/repositories/ai-repo";
@@ -24,15 +25,6 @@ export async function processResumeUpload(userId: string, file: File, resumeUrl?
     await logParsingFailure("profile", userId, message);
     throw error;
   }
-
-  const embeddingInput = buildResumeEmbeddingText({
-    currentRole: parsed.current_role,
-    yearsOfExperience: parsed.years_of_experience,
-    skills: parsed.skills,
-    technologies: parsed.technologies,
-    locations: parsed.locations,
-    summary: parsed.summary,
-  });
 
   const profile = await upsertProfile({
     user_id: userId,
@@ -51,11 +43,36 @@ export async function processResumeUpload(userId: string, file: File, resumeUrl?
   const db = getDbClient();
   if (db) {
     try {
+      const { data: trackedCompanies } = await db
+        .from("user_companies")
+        .select("companies(name)")
+        .eq("user_id", userId);
+      const embeddingInput = buildCandidateProfileEmbeddingText({
+        currentRole: profile.current_role ?? parsed.current_role,
+        yearsOfExperience: profile.years_of_experience ?? parsed.years_of_experience,
+        skills: profile.skills ?? parsed.skills,
+        technologies: parsed.technologies,
+        companies: parsed.companies,
+        education: parsed.education,
+        preferredRoles: profile.preferred_roles ?? [],
+        preferredLocations: profile.preferred_locations ?? [],
+        preferredJobTypes: profile.preferred_job_types ?? [],
+        trackedCompanies: (trackedCompanies ?? [])
+          .map((row) => (row as { companies?: { name?: string } | Array<{ name?: string }> }).companies)
+          .flatMap((companyEntry) =>
+            Array.isArray(companyEntry)
+              ? companyEntry.map((item) => item.name ?? "").filter(Boolean)
+              : companyEntry?.name
+                ? [companyEntry.name]
+                : [],
+          ),
+      });
       const embedding = await generateEmbedding(embeddingInput);
       await db.from("profile_embeddings").upsert({
         user_id: userId,
-        embedding: padEmbeddingToLegacyDimension(embedding),
-        model: "BAAI/bge-small-en-v1.5",
+        embedding,
+        source_text: embeddingInput,
+        model: FASTEMBED_MODEL_NAME,
         embedding_dim: FASTEMBED_DIMENSION,
         generated_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -65,7 +82,6 @@ export async function processResumeUpload(userId: string, file: File, resumeUrl?
         {
           userId,
           sourceDimension: FASTEMBED_DIMENSION,
-          storedDimension: LEGACY_VECTOR_DIMENSION,
         },
         "profile",
         userId,

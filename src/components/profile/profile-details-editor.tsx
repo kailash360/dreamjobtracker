@@ -22,6 +22,8 @@ type EditState = {
   currentRole: string;
   yearsOfExperience: string;
   skills: string;
+  preferredRoles: string;
+  preferredJobTypes: string;
   preferredLocations: string[];
   preferredWorkModes: string[];
 };
@@ -32,6 +34,8 @@ function toEditState(profile: ProfileRow | null): EditState {
     currentRole: profile?.current_role ?? "",
     yearsOfExperience: profile?.years_of_experience != null ? String(profile.years_of_experience) : "",
     skills: (profile?.skills ?? []).join(", "),
+    preferredRoles: (profile?.preferred_roles ?? []).join(", "),
+    preferredJobTypes: (profile?.preferred_job_types ?? []).join(", "),
     preferredLocations: profile?.preferred_locations ?? [],
     preferredWorkModes: profile?.preferred_work_modes ?? [],
   };
@@ -82,7 +86,14 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean),
-        preferredRoles: [],
+        preferredRoles: draft.preferredRoles
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+        preferredJobTypes: draft.preferredJobTypes
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
         preferredLocations: draft.preferredLocations,
         preferredWorkModes: draft.preferredWorkModes,
       };
@@ -190,6 +201,22 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
                 className="input"
                 value={draft.skills}
                 onChange={(event) => setDraft((previous) => ({ ...previous, skills: event.target.value }))}
+              />
+
+              <label htmlFor="profile-preferred-roles">Preferred Roles (comma-separated)</label>
+              <input
+                id="profile-preferred-roles"
+                className="input"
+                value={draft.preferredRoles}
+                onChange={(event) => setDraft((previous) => ({ ...previous, preferredRoles: event.target.value }))}
+              />
+
+              <label htmlFor="profile-preferred-job-types">Preferred Job Types (comma-separated)</label>
+              <input
+                id="profile-preferred-job-types"
+                className="input"
+                value={draft.preferredJobTypes}
+                onChange={(event) => setDraft((previous) => ({ ...previous, preferredJobTypes: event.target.value }))}
               />
 
               <label>Preferred Locations</label>

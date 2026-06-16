@@ -1,6 +1,77 @@
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 
+function guessTimeZoneFromPreferredLocations(preferredLocations) {
+  if (!Array.isArray(preferredLocations) || preferredLocations.length === 0) {
+    return "UTC";
+  }
+
+  const location = String(preferredLocations[0] ?? "").toLowerCase();
+  const cityToTimezone = {
+    bangalore: "Asia/Kolkata",
+    bengaluru: "Asia/Kolkata",
+    mumbai: "Asia/Kolkata",
+    pune: "Asia/Kolkata",
+    delhi: "Asia/Kolkata",
+    gurgaon: "Asia/Kolkata",
+    noida: "Asia/Kolkata",
+    hyderabad: "Asia/Kolkata",
+    chennai: "Asia/Kolkata",
+    kolkata: "Asia/Kolkata",
+    singapore: "Asia/Singapore",
+    london: "Europe/London",
+    berlin: "Europe/Berlin",
+    amsterdam: "Europe/Amsterdam",
+    dubai: "Asia/Dubai",
+    toronto: "America/Toronto",
+    vancouver: "America/Vancouver",
+    newyork: "America/New_York",
+    "new york": "America/New_York",
+    seattle: "America/Los_Angeles",
+    austin: "America/Chicago",
+    "san francisco": "America/Los_Angeles",
+  };
+
+  for (const [city, timezone] of Object.entries(cityToTimezone)) {
+    if (location.includes(city)) {
+      return timezone;
+    }
+  }
+
+  return "UTC";
+}
+
+function formatRecipientLocalTimestamp(timestampIso, timezone) {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: timezone,
+      timeZoneName: "short",
+    }).format(new Date(timestampIso));
+  } catch {
+    return new Date(timestampIso).toISOString();
+  }
+}
+
+function formatMetricBreakdown(scoreBreakdown) {
+  const breakdown = scoreBreakdown && typeof scoreBreakdown === "object" ? scoreBreakdown : {};
+  const skillScore = typeof breakdown.skillScore === "number" ? breakdown.skillScore : null;
+  const roleScore = typeof breakdown.roleScore === "number" ? breakdown.roleScore : null;
+  const experienceScore = typeof breakdown.experienceScore === "number" ? breakdown.experienceScore : null;
+  const locationScore = typeof breakdown.locationScore === "number" ? breakdown.locationScore : null;
+  const semanticScore = typeof breakdown.semanticScore === "number" ? breakdown.semanticScore : null;
+
+  return [
+    "Score Breakdown (Weighted):",
+    `- Skill Match (30%): ${skillScore ?? "N/A"}/30`,
+    `- Role Match (20%): ${roleScore ?? "N/A"}/20`,
+    `- Experience Match (15%): ${experienceScore ?? "N/A"}/15`,
+    `- Location Match (10%): ${locationScore ?? "N/A"}/10`,
+    `- Semantic Similarity (25%): ${semanticScore ?? "N/A"}/25`,
+  ].join("\n");
+}
+
 export async function runNotificationDispatch() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -31,7 +102,7 @@ export async function runNotificationDispatch() {
 
   const { data: pending, error } = await supabase
     .from("notifications")
-    .select("id,user_id,job_id,status,dedup_key")
+    .select("id,user_id,job_id,status,dedup_key,created_at")
     .eq("status", "pending")
     .limit(50);
 
@@ -51,6 +122,11 @@ export async function runNotificationDispatch() {
         .select("email")
         .eq("id", notification.user_id)
         .maybeSingle();
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("preferred_locations")
+        .eq("user_id", notification.user_id)
+        .maybeSingle();
       const { data: job } = await supabase
         .from("jobs")
         .select("title,apply_url,company_id")
@@ -58,7 +134,7 @@ export async function runNotificationDispatch() {
         .maybeSingle();
       const { data: match } = await supabase
         .from("job_matches")
-        .select("score,explanation")
+        .select("score,explanation,semantic_similarity,embedding_similarity,score_breakdown")
         .eq("user_id", notification.user_id)
         .eq("job_id", notification.job_id)
         .maybeSingle();
@@ -71,6 +147,16 @@ export async function runNotificationDispatch() {
         continue;
       }
 
+      const similarityPercent =
+        typeof match?.semantic_similarity === "number"
+          ? Math.round(match.semantic_similarity * 100)
+          : typeof match?.embedding_similarity === "number"
+            ? match.embedding_similarity
+            : null;
+      const recipientTimezone = guessTimeZoneFromPreferredLocations(profile?.preferred_locations);
+      const recipientLocalTimestamp = formatRecipientLocalTimestamp(notification.created_at ?? new Date().toISOString(), recipientTimezone);
+      const metricBreakdown = formatMetricBreakdown(match?.score_breakdown);
+
       if (transporter) {
         const emailResult = await transporter.sendMail({
           from: smtpFrom,
@@ -78,6 +164,9 @@ export async function runNotificationDispatch() {
           subject: `New Match: ${job.title}`,
           text: `Role: ${job.title}
 Match Score: ${match?.score ?? "N/A"}
+Similarity: ${similarityPercent != null ? `${similarityPercent}%` : "N/A"}
+Sent At (Your Time): ${recipientLocalTimestamp}
+${metricBreakdown}
 Explanation: ${match?.explanation ?? "A new opportunity matched your profile."}
 Apply: ${job.apply_url}`,
         });
@@ -91,6 +180,11 @@ Apply: ${job.apply_url}`,
             error_message: null,
           })
           .eq("id", notification.id);
+        await supabase
+          .from("job_matches")
+          .update({ email_sent: true, notification_sent: true })
+          .eq("user_id", notification.user_id)
+          .eq("job_id", notification.job_id);
       } else {
         await supabase
           .from("notifications")
@@ -100,6 +194,11 @@ Apply: ${job.apply_url}`,
             provider_message_id: `mock-${Date.now()}`,
           })
           .eq("id", notification.id);
+        await supabase
+          .from("job_matches")
+          .update({ email_sent: true, notification_sent: true })
+          .eq("user_id", notification.user_id)
+          .eq("job_id", notification.job_id);
       }
     } catch (dispatchError) {
       await supabase

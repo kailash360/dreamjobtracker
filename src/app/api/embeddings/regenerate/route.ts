@@ -26,7 +26,8 @@ export async function POST(request: Request) {
     if (payload.target === "profile") {
       await db.from("profile_embeddings").upsert({
         user_id: payload.id,
-        embedding: padEmbeddingToLegacyDimension(embedding),
+        embedding,
+        source_text: payload.text,
         model: "BAAI/bge-small-en-v1.5",
         embedding_dim: FASTEMBED_DIMENSION,
         generated_at: new Date().toISOString(),

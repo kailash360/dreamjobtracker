@@ -16,10 +16,22 @@ export async function GET(request: Request) {
     } = await supabase.auth.getUser();
     if (user) {
       await ensurePublicUser({ id: user.id, email: user.email ?? null });
+      const { data: thresholdSetting } = await supabase
+        .from("system_settings")
+        .select("value")
+        .eq("key", "default_notification_threshold")
+        .maybeSingle();
+      const minimumNotificationScore =
+        typeof thresholdSetting?.value === "number"
+          ? thresholdSetting.value
+          : typeof thresholdSetting?.value === "string"
+            ? Number(thresholdSetting.value)
+            : 70;
       await upsertProfile({
         user_id: user.id,
         full_name: (user.user_metadata?.full_name as string | undefined) ?? null,
         role: "user",
+        minimum_notification_score: Number.isFinite(minimumNotificationScore) ? minimumNotificationScore : 70,
       });
     }
   }

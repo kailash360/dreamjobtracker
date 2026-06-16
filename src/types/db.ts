@@ -8,7 +8,11 @@ export interface ProfileRow {
   years_of_experience: number | null;
   preferred_roles: string[];
   preferred_locations: string[];
+  preferred_job_types: string[];
   preferred_work_modes: string[];
+  minimum_notification_score: number;
+  embedding_status: string;
+  embedding_updated_at: string | null;
   resume_url: string | null;
   resume_json: Json | null;
   skills: string[];
@@ -58,13 +62,23 @@ export interface JobMatchRow {
   user_id: string;
   job_id: string;
   score: number;
+  match_score?: number;
   role_match: number;
   skill_match: number;
   experience_match: number;
   location_match: number;
   embedding_similarity: number;
+  semantic_similarity?: number;
+  skill_score?: number;
+  role_score?: number;
+  experience_score?: number;
+  location_score?: number;
   reasons: Json;
   explanation: string | null;
+  notification_sent?: boolean;
+  notification_threshold?: number;
+  email_sent?: boolean;
+  score_breakdown?: Json;
   created_at: string;
   updated_at: string;
 }
@@ -84,6 +98,7 @@ export interface NotificationRow {
 export interface ProfileEmbeddingRow {
   user_id: string;
   embedding: number[] | string;
+  source_text: string | null;
   model: string;
   embedding_dim: number;
   generated_at: string;

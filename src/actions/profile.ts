@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ensurePublicUser } from "@/lib/db/repositories/user-repo";
+import { tasks } from "@trigger.dev/sdk";
 
 export async function saveResumeMetadata(
   userId: string,
@@ -63,6 +64,12 @@ export async function saveProfile(formData: FormData) {
   if (error) {
     redirect(`/complete-profile?error=${encodeURIComponent(error.message)}`);
   }
+
+  await tasks.trigger(
+    "regenerate-candidate-profile-embedding-task",
+    { userId: user.id },
+    { idempotencyKey: `profile-embedding-${user.id}` },
+  );
 
   redirect("/profile?success=Profile%20updated");
 }

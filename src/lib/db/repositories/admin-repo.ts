@@ -78,6 +78,47 @@ export async function getAdminMetrics() {
   };
 }
 
+export async function getMatchingMetrics() {
+  const db = getDbClient();
+  if (!db) {
+    return {
+      totalMatches: 0,
+      averageMatchScore: 0,
+      matchesToday: 0,
+      notificationsSent: 0,
+      failedMatches: 0,
+    };
+  }
+
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const startIso = startOfDay.toISOString();
+
+  const [{ count: totalMatches }, { data: avgRows }, { count: matchesToday }, { count: notificationsSent }, { count: failedMatches }] =
+    await Promise.all([
+      db.from("job_matches").select("*", { count: "exact", head: true }),
+      db.from("job_matches").select("match_score"),
+      db.from("job_matches").select("*", { count: "exact", head: true }).gte("created_at", startIso),
+      db.from("notifications").select("*", { count: "exact", head: true }).eq("status", "sent"),
+      db.from("system_logs").select("*", { count: "exact", head: true }).eq("event_type", "matching_failed"),
+    ]);
+
+  const averageMatchScore =
+    avgRows && avgRows.length > 0
+      ? Math.round(
+          avgRows.reduce((sum, row) => sum + Number((row as { match_score?: number }).match_score ?? 0), 0) / avgRows.length,
+        )
+      : 0;
+
+  return {
+    totalMatches: totalMatches ?? 0,
+    averageMatchScore,
+    matchesToday: matchesToday ?? 0,
+    notificationsSent: notificationsSent ?? 0,
+    failedMatches: failedMatches ?? 0,
+  };
+}
+
 export async function listFeatureFlags() {
   const db = getDbClient();
   if (!db) {
