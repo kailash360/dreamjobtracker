@@ -3,6 +3,17 @@ import type { ATSConnector, ATSConnectorContext, ConnectorSyncResult } from "../
 export class AshbyConnector implements ATSConnector {
   provider = "ashby" as const;
 
+  private getBoardToken(careerUrl: string) {
+    try {
+      const parsed = new URL(careerUrl);
+      const segments = parsed.pathname.split("/").filter(Boolean);
+      return segments.at(-1)?.trim() || null;
+    } catch {
+      const parts = careerUrl.split("/").filter(Boolean);
+      return parts.at(-1)?.split("?")[0] || null;
+    }
+  }
+
   async syncJobs(context: ATSConnectorContext): Promise<ConnectorSyncResult> {
     try {
       const response = await fetch(context.careerUrl, { next: { revalidate: 60 } });
@@ -11,42 +22,30 @@ export class AshbyConnector implements ATSConnector {
       }
       const html = await response.text();
       const jobs: ConnectorSyncResult["jobs"] = [];
+      const boardToken = this.getBoardToken(context.careerUrl);
       const jobsById = new Map<string, ConnectorSyncResult["jobs"][number]>();
-
-      const anchorMatches = [...html.matchAll(/<a[^>]*href=["']([^"']*\/job\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
-      for (const [, href, body] of anchorMatches) {
-        const applyUrl = (() => {
-          try {
-            return new URL(href, context.careerUrl).toString();
-          } catch {
-            return context.careerUrl;
-          }
-        })();
-        const externalId = /\/job\/([^/?#]+)/i.exec(applyUrl)?.[1] ?? "";
-        if (!externalId || jobsById.has(externalId)) continue;
-        const title = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-        jobsById.set(externalId, {
-          externalJobId: externalId,
-          title,
-          location: null,
-          description: "",
-          applyUrl,
-          postedAt: null,
-          rawJson: { externalId, parser: "ashby-anchor" },
-        });
+      const locationByPostingId = new Map<string, string | null>();
+      for (const [, locationName, postingId] of html.matchAll(
+        /"locationName":"([^"]+)"[\s\S]{0,240}?"jobPostingId":"([^"]+)"/g,
+      )) {
+        if (!postingId || locationByPostingId.has(postingId)) continue;
+        locationByPostingId.set(postingId, locationName || null);
       }
 
-      const matches = [...html.matchAll(/"jobPostingId":"([^"]+)","title":"([^"]+)"/g)];
-      for (const [, externalId, title] of matches) {
-        if (jobsById.has(externalId)) continue;
+      const objectMatches = [...html.matchAll(/"id":"([^"]+)","title":"([^"]+)","updatedAt":"([^"]+)","suppressDescriptionOpening"/g)];
+      for (const [, externalId, title, updatedAt] of objectMatches) {
+        if (!externalId || jobsById.has(externalId)) continue;
+        const applyUrl = boardToken
+          ? `https://jobs.ashbyhq.com/${boardToken}/job/${encodeURIComponent(externalId)}`
+          : context.careerUrl;
         jobsById.set(externalId, {
           externalJobId: externalId,
           title,
-          location: null,
+          location: locationByPostingId.get(externalId) ?? null,
           description: "",
-          applyUrl: context.careerUrl,
-          postedAt: null,
-          rawJson: { externalId, title, parser: "ashby-basic" },
+          applyUrl,
+          postedAt: updatedAt ? new Date(updatedAt).toISOString() : null,
+          rawJson: { externalId, title, parser: "ashby-object" },
         });
       }
       jobs.push(...jobsById.values());

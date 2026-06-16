@@ -466,6 +466,7 @@ async function fetchLeverJobs(company) {
 
 async function fetchAshbyJobs(company) {
   const careerUrl = safeText(company.career_url, "");
+  const boardToken = getBoardTokenFromUrl(careerUrl);
   const response = await fetch(careerUrl, {
     headers: {
       "user-agent": SHARED_USER_AGENT,
@@ -477,65 +478,32 @@ async function fetchAshbyJobs(company) {
   }
   const html = await response.text();
   const jobsById = new Map();
-
-  // Primary parser for Ashby job cards embedded in page payload.
-  const enrichedMatches = [
-    ...html.matchAll(
-      /"jobPostingId":"([^"]+)","title":"([^"]+)","locationName":"([^"]*)"(?:[^{}])*?"employmentType":"([^"]*)"(?:[^{}])*?"publishedDate":"([^"]*)"(?:[^{}])*?"jobUrl":"([^"]+)"/g,
-    ),
-  ];
-  for (const [, externalId, title, locationName, employmentType, publishedDate, jobUrl] of enrichedMatches) {
-    const normalizedId = safeText(externalId, "");
-    if (!normalizedId) continue;
-    jobsById.set(normalizedId, {
-      externalJobId: normalizedId,
-      title: safeText(title, "Untitled role"),
-      location: safeText(locationName, null),
-      description: "",
-      applyUrl: absoluteUrlOrFallback(jobUrl, careerUrl),
-      postedAt: toIsoOrNull(publishedDate),
-      rawJson: {
-        externalId: normalizedId,
-        title,
-        locationName,
-        employmentType: safeText(employmentType, null),
-        publishedDate: safeText(publishedDate, null),
-        parser: "ashby-enriched",
-      },
-    });
+  const locationByPostingId = new Map();
+  for (const [, locationName, postingId] of html.matchAll(
+    /"locationName":"([^"]+)"[\s\S]{0,240}?"jobPostingId":"([^"]+)"/g,
+  )) {
+    const id = safeText(postingId, "");
+    if (!id || locationByPostingId.has(id)) continue;
+    locationByPostingId.set(id, safeText(locationName, null));
   }
 
-  // Fallback parser for minimal payloads.
-  const matches = [...html.matchAll(/"jobPostingId":"([^"]+)","title":"([^"]+)"/g)];
-  for (const [, externalId, title] of matches) {
-    const normalizedId = safeText(externalId, "");
-    if (!normalizedId || jobsById.has(normalizedId)) continue;
-    jobsById.set(normalizedId, {
-      externalJobId: normalizedId,
-      title: safeText(title, "Untitled role"),
-      location: null,
-      description: "",
-      applyUrl: careerUrl,
-      postedAt: null,
-      rawJson: { externalId: normalizedId, title, parser: "ashby-basic" },
-    });
-  }
-
-  // URL fallback for pages where only job links are rendered.
-  const anchorMatches = [...html.matchAll(/<a[^>]*href=["']([^"']*\/job\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
-  for (const [, href, body] of anchorMatches) {
-    const applyUrl = absoluteUrlOrFallback(href, careerUrl);
-    const externalId = /\/job\/([^/?#]+)/i.exec(applyUrl)?.[1] ?? null;
+  const objectMatches = [...html.matchAll(/"id":"([^"]+)","title":"([^"]+)","updatedAt":"([^"]+)","suppressDescriptionOpening"/g)];
+  for (const match of objectMatches) {
+    const externalId = safeText(match[1], "");
     if (!externalId || jobsById.has(externalId)) continue;
-    const title = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const title = safeText(match[2], "Untitled role");
+    const postedAt = toIsoOrNull(match[3]);
+    const applyUrl = boardToken
+      ? `https://jobs.ashbyhq.com/${boardToken}/job/${encodeURIComponent(externalId)}`
+      : careerUrl;
     jobsById.set(externalId, {
       externalJobId: externalId,
-      title: safeText(title, "Untitled role"),
-      location: null,
+      title,
+      location: locationByPostingId.get(externalId) ?? null,
       description: "",
       applyUrl,
-      postedAt: null,
-      rawJson: { externalId, href: applyUrl, parser: "ashby-anchor" },
+      postedAt,
+      rawJson: { externalId, title, parser: "ashby-object" },
     });
   }
 
