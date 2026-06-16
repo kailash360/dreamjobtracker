@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
+import { formatDateTime12Hour } from "../src/lib/date-time-format.js";
 
 function guessTimeZoneFromPreferredLocations(preferredLocations) {
   if (!Array.isArray(preferredLocations) || preferredLocations.length === 0) {
@@ -43,17 +44,17 @@ function guessTimeZoneFromPreferredLocations(preferredLocations) {
 
 function formatRecipientLocalTimestamp(timestampIso, timezone) {
   try {
-    return new Intl.DateTimeFormat("en-US", {
+    return formatDateTime12Hour(timestampIso, {
+      locale: "en-US",
       year: "numeric",
       month: "short",
       day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
-      hour12: true,
       weekday: "short",
       timeZone: timezone,
-    }).format(new Date(timestampIso));
+    });
   } catch {
     return new Date(timestampIso).toISOString();
   }

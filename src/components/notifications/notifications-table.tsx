@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { NotificationListItem } from "@/lib/db/repositories/job-repo";
+import { formatDateTime12Hour } from "@/lib/date-time-format";
 
 type MatchLike = {
   job_id?: string;
@@ -33,26 +34,26 @@ function toNumber(value: unknown) {
 
 function formatSentTime(value: string | null) {
   if (!value) return "Pending";
-  return new Intl.DateTimeFormat("en-GB", {
+  return formatDateTime12Hour(value, {
+    locale: "en-GB",
     day: "2-digit",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: true,
-  }).format(new Date(value));
+  });
 }
 
 function formatDateTime(value: string | null | undefined) {
   if (!value) return "Not available";
-  return new Intl.DateTimeFormat("en-GB", {
+  return formatDateTime12Hour(value, {
+    locale: "en-GB",
     day: "2-digit",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: true,
-  }).format(new Date(value));
+  });
 }
 
 function getBreakdown(match?: MatchLike | null) {

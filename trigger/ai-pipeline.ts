@@ -30,6 +30,15 @@ export const parseResumeTask = task({
   retry: { maxAttempts: 3 },
   run: async (payload: { userId: string; resumeText: string; resumeUrl?: string | null }) => {
     try {
+      if (!payload.resumeText || !payload.resumeText.trim()) {
+        await upsertProfile({
+          user_id: payload.userId,
+          resume_url: payload.resumeUrl ?? null,
+          resume_parse_status: "failed",
+          embedding_status: "FAILED",
+        });
+        throw new Error("Resume text is empty; skipping parse and embedding.");
+      }
       const parsed = await parseResume(payload.resumeText);
       await upsertProfile({
         user_id: payload.userId,

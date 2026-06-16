@@ -1,4 +1,5 @@
 "use client";
+import { formatDateTime12Hour } from "@/lib/date-time-format";
 
 type JobPostedMetaProps = {
   location: string | null;
@@ -12,11 +13,10 @@ export function JobPostedMeta({ location, postedAt }: JobPostedMetaProps) {
   if (postedAt) {
     const parsed = new Date(postedAt);
     if (!Number.isNaN(parsed.getTime())) {
-      postedLabel = new Intl.DateTimeFormat(undefined, {
+      postedLabel = formatDateTime12Hour(parsed, {
         dateStyle: "medium",
         timeStyle: "short",
-        hour12: true,
-      }).format(parsed);
+      });
     }
   }
 

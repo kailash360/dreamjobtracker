@@ -1,11 +1,23 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { formatDateTime12Hour } from "@/lib/date-time-format";
 
 type ResumeUploaderProps = {
   initialResumeUrl?: string | null;
   initialLastUploadedAt?: string | null;
 };
+
+function formatUploadedAt(value: string | null) {
+  if (!value) return "Not uploaded yet";
+  return formatDateTime12Hour(value, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt = null }: ResumeUploaderProps) {
   const [resumeUrl, setResumeUrl] = useState<string | null>(initialResumeUrl);
@@ -14,6 +26,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
   const [isUploading, setIsUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   function openFileDialog() {
@@ -27,6 +40,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
     }
 
     setError(null);
+    setWarning(null);
     setIsUploading(true);
     setProgress(0);
 
@@ -61,7 +75,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
           setLastUploadedAt(new Date().toISOString());
         }
         if (response.warning) {
-          setError(`Uploaded with warning: ${response.warning}`);
+          setWarning(response.warning);
         }
         return;
       }
@@ -130,6 +144,11 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
       ) : null}
 
       {error ? <p className="badge badge-red">{error}</p> : null}
+      {warning ? (
+        <p className="badge badge-yellow">
+          Upload completed, but we could not extract readable text from this PDF. Please upload a text-based or OCR PDF for accurate matching.
+        </p>
+      ) : null}
 
       <div style={{ display: "flex", gap: 8 }}>
         <button className="btn btn-primary" type="button" onClick={openFileDialog}>
@@ -142,7 +161,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
         ) : null}
       </div>
       <p className="muted" style={{ margin: 0 }}>
-        Last uploaded at: {lastUploadedAt ? new Date(lastUploadedAt).toLocaleString() : "Not uploaded yet"}
+        Last uploaded at: {formatUploadedAt(lastUploadedAt)}
       </p>
     </div>
   );

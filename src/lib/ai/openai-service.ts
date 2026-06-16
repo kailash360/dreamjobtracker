@@ -160,16 +160,94 @@ function isNotFoundParserError(error: unknown) {
 
 function heuristicParseResume(text: string): ResumeJson {
   const compact = (text ?? "").replace(/\s+/g, " ").trim();
+  const lines = (text ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const lowered = compact.toLowerCase();
+
+  const knownSkills = [
+    "java",
+    "typescript",
+    "javascript",
+    "python",
+    "c++",
+    "sql",
+    "spring boot",
+    "node.js",
+    "react",
+    "graphql",
+    "grpc",
+    "microservices",
+    "aws",
+    "docker",
+    "kubernetes",
+    "kafka",
+    "postgresql",
+    "redis",
+    "mongodb",
+    "elasticsearch",
+  ];
+  const matchedSkills = knownSkills.filter((skill) => lowered.includes(skill));
+
+  const roleHints = [
+    "software development engineer",
+    "software engineer",
+    "backend engineer",
+    "full stack engineer",
+    "developer",
+    "intern",
+  ];
+  const currentRole =
+    lines.find((line) => roleHints.some((roleHint) => line.toLowerCase().includes(roleHint))) ?? "";
+
+  const companyHints = ["amazon", "servicenow", "goldman sachs", "microsoft", "google", "meta"];
+  const companies = companyHints.filter((company) => lowered.includes(company));
+
+  const locationMatches = compact.match(/\b(?:[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s*,\s*India\b/g) ?? [];
+  const locations = Array.from(new Set(locationMatches.map((value) => value.replace(/\s+/g, " ").trim())));
+
   return resumeSchema.parse({
-    current_role: "",
+    current_role: currentRole,
     years_of_experience: 0,
-    skills: [],
-    technologies: [],
-    companies: [],
-    education: [],
-    locations: [],
+    skills: matchedSkills,
+    technologies: matchedSkills,
+    companies,
+    education: lines.filter((line) => /university|institute|college|b\.e\.|b\.tech|m\.tech|bachelor|master/i.test(line)),
+    locations,
     summary: compact.slice(0, 400),
   });
+}
+
+function isEmptyResumeResult(parsed: ResumeJson): boolean {
+  return (
+    !parsed.current_role?.trim() &&
+    !parsed.summary?.trim() &&
+    (parsed.years_of_experience ?? 0) === 0 &&
+    (parsed.skills?.length ?? 0) === 0 &&
+    (parsed.technologies?.length ?? 0) === 0 &&
+    (parsed.companies?.length ?? 0) === 0 &&
+    (parsed.education?.length ?? 0) === 0 &&
+    (parsed.locations?.length ?? 0) === 0
+  );
+}
+
+function isLowSignalResumeResult(parsed: ResumeJson, sourceText: string): boolean {
+  const source = (sourceText ?? "").trim();
+  if (source.length < 120) return false;
+
+  const structuredSignalCount =
+    (parsed.current_role?.trim() ? 1 : 0) +
+    ((parsed.skills?.length ?? 0) > 0 ? 1 : 0) +
+    ((parsed.technologies?.length ?? 0) > 0 ? 1 : 0) +
+    ((parsed.companies?.length ?? 0) > 0 ? 1 : 0) +
+    ((parsed.education?.length ?? 0) > 0 ? 1 : 0) +
+    ((parsed.locations?.length ?? 0) > 0 ? 1 : 0) +
+    ((parsed.years_of_experience ?? 0) > 0 ? 1 : 0);
+
+  // If the source has substantial content but parser only filled summary
+  // (or nearly nothing else), prefer deterministic heuristic extraction.
+  return structuredSignalCount <= 1;
 }
 
 function heuristicNormalizeJob(description: string): NormalizedJobJson {
@@ -317,6 +395,12 @@ export async function parseResume(text: string): Promise<ResumeJson> {
       const raw = await callChatJson(RESUME_PARSE_PROMPT, text);
       return resumeSchema.parse(raw);
     });
+    if (
+      (isEmptyResumeResult(parsed) || isLowSignalResumeResult(parsed, text)) &&
+      (text ?? "").trim().length > 80
+    ) {
+      return heuristicParseResume(text);
+    }
     return parsed;
   } catch (error) {
     if (isQuotaOrRateLimitError(error) || isNotFoundParserError(error)) {

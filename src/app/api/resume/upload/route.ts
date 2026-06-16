@@ -61,6 +61,27 @@ export async function POST(request: Request) {
         fileName: file.name,
         textLength: resumeText.length,
       });
+      if (!resumeText.trim()) {
+        await supabase.from("profiles").upsert(
+          {
+            user_id: user.id,
+            resume_url: resumeUrl,
+            resume_parse_status: "failed",
+            embedding_status: "FAILED",
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" },
+        );
+        return Response.json(
+          {
+            success: true,
+            parsed: false,
+            resumeUrl,
+            warning: "Resume text extraction failed. Please upload a text-based PDF or try again.",
+          },
+          { status: 200 },
+        );
+      }
       const triggerHandle = await tasks.trigger("process-resume-task", {
         userId: user.id,
         resumeText,

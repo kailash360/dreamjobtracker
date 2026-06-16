@@ -29,6 +29,14 @@ function parseEmbedding(value: unknown): number[] {
   return [];
 }
 
+function hasEnoughSemanticSignal(sourceText: string | null | undefined, vector: number[]) {
+  if (!sourceText) return false;
+  const normalized = sourceText.replace(/\s+/g, " ").trim();
+  if (normalized.length < 80) return false;
+  if (normalized.split(" ").length < 12) return false;
+  return vector.length > 0;
+}
+
 function countOverlap(a: string[], b: string[]): number {
   const left = new Set(a.map((item) => item.toLowerCase()));
   return b.filter((item) => left.has(item.toLowerCase())).length;
@@ -163,7 +171,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
         .select("resume_json,candidate_profile_json,current_role,years_of_experience,skills,preferred_roles,preferred_locations,minimum_notification_score")
         .eq("user_id", userId)
         .maybeSingle(),
-      db.from("profile_embeddings").select("embedding").eq("user_id", userId).maybeSingle(),
+      db.from("profile_embeddings").select("embedding,source_text").eq("user_id", userId).maybeSingle(),
       db.from("users").select("email").eq("id", userId).maybeSingle(),
     ]);
 
@@ -174,7 +182,9 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
     const resume = resumeSchema.parse(profileRow.resume_json);
     const candidateProfile = candidateProfileSchema.parse((profileRow.candidate_profile_json ?? {}) as Record<string, unknown>);
     const resumeEmbedding = parseEmbedding(profileEmbeddingRow.embedding);
-    const cosine = similarityService.cosineSimilarity(resumeEmbedding, jobEmbedding);
+    const canUseSemanticScore =
+      hasEnoughSemanticSignal(profileEmbeddingRow.source_text, resumeEmbedding) && jobEmbedding.length > 0;
+    const cosine = canUseSemanticScore ? similarityService.cosineSimilarity(resumeEmbedding, jobEmbedding) : 0;
     const semanticSimilarity = Number.isFinite(cosine) ? Math.max(0, Math.min(1, cosine)) : 0;
 
     const requiredSkills = dedupeNonEmpty([...(normalizedJob.required_skills ?? []), ...(normalizedJob.technologies ?? [])]);
@@ -256,6 +266,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
         matchedSkills,
         requiredSkills: requiredSkills.length,
         semanticSimilarity,
+        semanticEnabled: canUseSemanticScore,
       },
       explanation,
       notification_sent: false,

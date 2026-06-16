@@ -4,6 +4,17 @@ import { getTrackedCompanies } from "@/lib/db/repositories/company-repo";
 import { listUserMatches } from "@/lib/db/repositories/job-repo";
 import { getUserNotifications } from "@/lib/notifications/service";
 import { getDbClient } from "@/lib/db/client";
+import { formatDateTime12Hour } from "@/lib/date-time-format";
+
+function formatLocalDateTime(value: string) {
+  return formatDateTime12Hour(value, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export default async function DashboardPage() {
   const { user } = await getAuthContext();
@@ -89,7 +100,7 @@ export default async function DashboardPage() {
                       {match.score}
                     </span>
                   </td>
-                  <td>{new Date(match.updated_at).toLocaleString()}</td>
+                  <td>{formatLocalDateTime(match.updated_at)}</td>
                   <td>
                     <button className="btn btn-primary" type="button">
                       Apply

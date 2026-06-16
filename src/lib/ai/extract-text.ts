@@ -1,16 +1,25 @@
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 
+async function runtimeImport(moduleName: string) {
+  // Avoid static/bundled import shape issues in server runtimes.
+  const importer = new Function("name", "return import(name);") as (name: string) => Promise<unknown>;
+  return importer(moduleName) as Promise<Record<string, unknown>>;
+}
+
 export function validateUploadFile(file: File) {
   if (file.size > MAX_FILE_SIZE_BYTES) {
     throw new Error("File size exceeds 10MB limit.");
   }
 
-  const allowed = [
-    "application/pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/msword",
-  ];
-  if (!allowed.includes(file.type)) {
+  const mime = String(file.type ?? "").toLowerCase();
+  const name = String(file.name ?? "").toLowerCase();
+  const isPdf = mime === "application/pdf" || name.endsWith(".pdf");
+  const isDocx =
+    mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    mime === "application/msword" ||
+    name.endsWith(".docx") ||
+    name.endsWith(".doc");
+  if (!isPdf && !isDocx) {
     throw new Error("Unsupported file type. Only PDF and DOCX are allowed.");
   }
 }
@@ -20,25 +29,33 @@ export async function extractTextFromFile(file: File): Promise<string> {
   const arrayBuffer = await file.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
 
-  if (file.type === "application/pdf") {
-    try {
-      const { PDFParse } = await import("pdf-parse");
-      const parser = new PDFParse({ data: buffer });
+  const isPdf = String(file.type ?? "").toLowerCase() === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  if (isPdf) {
+    const pdfParseModule = await runtimeImport("pdf-parse");
+
+    const PDFParseCtor =
+      (pdfParseModule.PDFParse as (new (options: { data: Buffer }) => { getText: () => Promise<{ text?: string }>; destroy?: () => Promise<void> | void }) | undefined) ??
+      (pdfParseModule.default as { PDFParse?: new (options: { data: Buffer }) => { getText: () => Promise<{ text?: string }>; destroy?: () => Promise<void> | void } } | undefined)
+        ?.PDFParse;
+    if (PDFParseCtor) {
+      const parser = new PDFParseCtor({ data: buffer });
       const parsed = await parser.getText();
-      await parser.destroy();
+      await parser.destroy?.();
       return parsed.text?.trim() ?? "";
-    } catch {
-      const pdfParseModule = await import("pdf-parse");
-      const legacyParser = (pdfParseModule as unknown as { default?: (input: Buffer) => Promise<{ text?: string }> }).default;
-      if (!legacyParser) {
-        throw new Error("Failed to parse PDF: unsupported pdf-parse runtime shape.");
-      }
+    }
+
+    const legacyParser =
+      (pdfParseModule.default as ((input: Buffer) => Promise<{ text?: string }>) | undefined) ??
+      (pdfParseModule as unknown as ((input: Buffer) => Promise<{ text?: string }>) | undefined);
+    if (legacyParser) {
       const parsed = await legacyParser(buffer);
       return parsed.text?.trim() ?? "";
     }
+
+    throw new Error("Failed to parse PDF: unsupported pdf-parse runtime shape.");
   }
 
-  const mammoth = await import("mammoth");
+  const mammoth = await runtimeImport("mammoth");
   const result = await mammoth.extractRawText({ buffer });
   return result.value.trim();
 }
