@@ -142,6 +142,12 @@ function isIntuitCustomCompany(company) {
   return adapterKey.includes("intuit");
 }
 
+function isMetaCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("meta");
+}
+
 function getCustomNewJobWindowMs() {
   return CUSTOM_NEW_JOB_WINDOW_MS;
 }
@@ -1496,6 +1502,127 @@ async function fetchIntuitCustomJobs(company) {
   return enriched;
 }
 
+function computeJazoest(lsd) {
+  return `2${[...lsd].map((char) => char.charCodeAt(0)).join("")}`;
+}
+
+async function fetchMetaCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url) || "https://www.metacareers.com/jobsearch/?sort_by_new=true";
+
+  const bootstrapResponse = await fetch(careerUrl, {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "text/html,application/xhtml+xml",
+      "accept-language": "en-US,en;q=0.9",
+    },
+  });
+  if (!bootstrapResponse.ok) {
+    throw new Error(`Meta custom bootstrap request failed (${bootstrapResponse.status})`);
+  }
+  const bootstrapHtml = await bootstrapResponse.text();
+  const lsd = /"LSD",\[\],\{"token":"([^"]+)"/.exec(bootstrapHtml)?.[1] ?? "";
+  if (!lsd) {
+    throw new Error("Meta custom bootstrap missing lsd token");
+  }
+  const jazoest = computeJazoest(lsd);
+
+  const variables = {
+    search_input: {
+      q: null,
+      divisions: [],
+      offices: [],
+      roles: [],
+      leadership_levels: [],
+      saved_jobs: [],
+      saved_searches: [],
+      sub_teams: [],
+      teams: [],
+      is_leadership: false,
+      is_remote_only: false,
+      sort_by_new: true,
+      results_per_page: null,
+    },
+    viewasUserID: null,
+    isLoggedIn: false,
+  };
+
+  const graphBody = new URLSearchParams({
+    av: "0",
+    __user: "0",
+    __a: "1",
+    __comet_req: "31",
+    lsd,
+    jazoest,
+    fb_api_caller_class: "RelayModern",
+    fb_api_req_friendly_name: "CareersJobSearchResultsDataQuery",
+    server_timestamps: "true",
+    variables: JSON.stringify(variables),
+    doc_id: "27506805582236862",
+  });
+
+  const graphqlResponse = await fetch("https://www.metacareers.com/graphql", {
+    method: "POST",
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "*/*",
+      "content-type": "application/x-www-form-urlencoded",
+      "x-fb-friendly-name": "CareersJobSearchResultsDataQuery",
+      "x-fb-lsd": lsd,
+      origin: "https://www.metacareers.com",
+      referer: "https://www.metacareers.com/jobsearch/?sort_by_new=true",
+    },
+    body: graphBody.toString(),
+  });
+  if (!graphqlResponse.ok) {
+    throw new Error(`Meta custom request failed (${graphqlResponse.status})`);
+  }
+  const payload = await graphqlResponse.json();
+  const jobs = Array.isArray(payload?.data?.job_search_with_featured_jobs?.all_jobs)
+    ? payload.data.job_search_with_featured_jobs.all_jobs
+    : [];
+
+  const listingJobs = jobs
+    .map((job) => {
+      const externalJobId = safeText(job?.id, "");
+      if (!externalJobId) return null;
+      const applyUrl = `https://www.metacareers.com/profile/job_details/${encodeURIComponent(externalJobId)}/`;
+      const locations = Array.isArray(job?.locations) ? job.locations.filter(Boolean) : [];
+      return {
+        externalJobId,
+        title: safeText(job?.title, "Untitled role"),
+        location: locations.length > 0 ? safeText(locations[0], null) : null,
+        description: "",
+        applyUrl,
+        postedAt: null,
+        rawJson: {
+          parser: "meta-graphql",
+          teams: Array.isArray(job?.teams) ? job.teams : [],
+          sub_teams: Array.isArray(job?.sub_teams) ? job.sub_teams : [],
+          locations,
+        },
+      };
+    })
+    .filter(Boolean);
+
+  const enriched = await Promise.all(
+    listingJobs.map(async (job) => {
+      const detailHtml = await fetchDetailHtml(job.applyUrl);
+      if (!detailHtml.trim()) return job;
+      return {
+        ...job,
+        description: detailHtml,
+        rawJson: {
+          ...(job.rawJson ?? {}),
+          detail_fetch: "success",
+        },
+      };
+    }),
+  );
+
+  return enriched;
+}
+
 async function fetchGenericCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -1548,6 +1675,9 @@ function resolveCustomAdapter(company) {
   }
   if (adapterKey.includes("intuit")) {
     return fetchIntuitCustomJobs;
+  }
+  if (adapterKey.includes("meta")) {
+    return fetchMetaCustomJobs;
   }
   return fetchGenericCustomJobs;
 }
