@@ -206,10 +206,55 @@ function heuristicParseResume(text: string): ResumeJson {
 
   const locationMatches = compact.match(/\b(?:[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)\s*,\s*India\b/g) ?? [];
   const locations = Array.from(new Set(locationMatches.map((value) => value.replace(/\s+/g, " ").trim())));
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+
+  const monthIndex: Record<string, number> = {
+    jan: 0,
+    feb: 1,
+    mar: 2,
+    apr: 3,
+    may: 4,
+    jun: 5,
+    jul: 6,
+    aug: 7,
+    sep: 8,
+    oct: 9,
+    nov: 10,
+    dec: 11,
+  };
+  const rangeRegex =
+    /\b(?:(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+)?(\d{4})\s*[–-]\s*(?:(Present)|(?:(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+)?(\d{4}))\b/gi;
+  let totalMonths = 0;
+  for (const match of compact.matchAll(rangeRegex)) {
+    const startMonthToken = match[1]?.toLowerCase();
+    const startYear = Number(match[2]);
+    const isPresent = Boolean(match[3]);
+    const endMonthToken = match[4]?.toLowerCase();
+    const endYearRaw = match[5];
+    const endYear = isPresent ? currentYear : Number(endYearRaw);
+    if (!Number.isFinite(startYear) || !Number.isFinite(endYear)) continue;
+    if (startYear < 1990 || startYear > currentYear + 1) continue;
+    if (endYear < startYear || endYear > currentYear + 1) continue;
+
+    const startMonth = startMonthToken ? monthIndex[startMonthToken.slice(0, 3)] ?? 0 : 0;
+    const endMonth = isPresent
+      ? currentMonth
+      : endMonthToken
+        ? monthIndex[endMonthToken.slice(0, 3)] ?? 11
+        : 11;
+
+    const diff = endYear * 12 + endMonth - (startYear * 12 + startMonth) + 1;
+    if (diff > 0 && diff < 12 * 25) {
+      totalMonths += diff;
+    }
+  }
+  const yearsOfExperience = totalMonths > 0 ? Math.max(0, Math.floor(totalMonths / 12)) : 0;
 
   return resumeSchema.parse({
     current_role: currentRole,
-    years_of_experience: 0,
+    years_of_experience: yearsOfExperience,
     skills: matchedSkills,
     technologies: matchedSkills,
     companies,
