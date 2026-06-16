@@ -10,28 +10,43 @@ const NOISE_PATTERNS = [
   /application\s+instructions[\s\S]{0,1000}/gi,
 ];
 
-export function cleanJobContent(rawHtml: string) {
-  if (!rawHtml || !rawHtml.trim()) {
-    return "";
-  }
+function decodeHtmlEntities(input: string) {
+  return input
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/gi, '"');
+}
 
-  let output = rawHtml;
+function stripHtmlTags(input: string) {
+  let output = input;
   for (const tag of STRIP_TAGS) {
     const pairRegex = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, "gi");
     const singleRegex = new RegExp(`<${tag}\\b[^>]*\\/?>`, "gi");
     output = output.replace(pairRegex, " ").replace(singleRegex, " ");
   }
 
-  output = output
+  return output
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/p>|<\/li>|<\/h[1-6]>/gi, "\n")
     .replace(/<li[^>]*>/gi, "- ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/\r/g, "\n");
+    .replace(/<[^>]+>/g, " ");
+}
+
+export function cleanJobContent(rawHtml: string) {
+  if (!rawHtml || !rawHtml.trim()) {
+    return "";
+  }
+
+  // Some sources send escaped HTML (&lt;div&gt;...), others send raw tags.
+  // Decode first, strip tags, decode again, then strip again to catch mixed payloads.
+  let output = decodeHtmlEntities(rawHtml);
+  output = stripHtmlTags(output);
+  output = decodeHtmlEntities(output);
+  output = stripHtmlTags(output);
+  output = output.replace(/\r/g, "\n");
 
   for (const pattern of NOISE_PATTERNS) {
     output = output.replace(pattern, " ");
