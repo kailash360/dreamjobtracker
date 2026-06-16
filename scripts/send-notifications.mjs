@@ -53,7 +53,6 @@ function formatRecipientLocalTimestamp(timestampIso, timezone) {
       hour12: true,
       weekday: "short",
       timeZone: timezone,
-      timeZoneName: "short",
     }).format(new Date(timestampIso));
   } catch {
     return new Date(timestampIso).toISOString();
@@ -137,7 +136,7 @@ function escapeHtml(input) {
 }
 
 function buildMatchEmailHtml(input) {
-  const { roleTitle, matchScore, postedAtLabel, timezone, breakdownRows, explanation, applyUrl } = input;
+  const { companyName, roleTitle, locationLabel, matchScore, postedAtLabel, breakdownRows, explanation, applyUrl } = input;
   const rowsHtml = breakdownRows
     .map(
       (row) => `
@@ -185,8 +184,10 @@ function buildMatchEmailHtml(input) {
       <tr>
         <td class="email-section" style="padding:20px 24px;border-bottom:1px solid #e5e7eb;">
           <h2 class="email-title" style="margin:0;font-size:20px;line-height:1.3;">New Job Match</h2>
+          <p class="email-copy" style="margin:8px 0 0;color:#6b7280;font-size:14px;">Company: <strong style="color:#111827;">${escapeHtml(companyName)}</strong></p>
           <p class="email-copy" style="margin:8px 0 0;color:#6b7280;font-size:14px;">Role: <strong style="color:#111827;">${escapeHtml(roleTitle)}</strong></p>
-          <p class="email-copy" style="margin:6px 0 0;color:#6b7280;font-size:14px;">Opening Posted At (${escapeHtml(timezone)}): ${escapeHtml(postedAtLabel)}</p>
+          <p class="email-copy" style="margin:6px 0 0;color:#6b7280;font-size:14px;">Location: <strong style="color:#111827;">${escapeHtml(locationLabel)}</strong></p>
+          <p class="email-copy" style="margin:6px 0 0;color:#6b7280;font-size:14px;">Opening Posted At: ${escapeHtml(postedAtLabel)}</p>
         </td>
       </tr>
       <tr>
@@ -281,7 +282,7 @@ export async function runNotificationDispatch() {
         .maybeSingle();
       const { data: job } = await supabase
         .from("jobs")
-        .select("title,apply_url,company_id,posted_at")
+        .select("title,apply_url,company_id,posted_at,location")
         .eq("id", notification.job_id)
         .maybeSingle();
       const { data: match } = await supabase
@@ -311,6 +312,13 @@ export async function runNotificationDispatch() {
           toNumber(match?.location_score),
         ].reduce((sum, value) => sum + (value ?? 0), 0);
       const recipientTimezone = guessTimeZoneFromPreferredLocations(profile?.preferred_locations);
+      const { data: company } = await supabase
+        .from("companies")
+        .select("name")
+        .eq("id", job.company_id)
+        .maybeSingle();
+      const companyName = company?.name ?? "Tracked Company";
+      const locationLabel = job?.location?.trim() ? job.location.trim() : "Not specified";
       const openingPostedTimestamp = formatRecipientLocalTimestamp(
         job?.posted_at ?? notification.created_at ?? new Date().toISOString(),
         recipientTimezone,
@@ -319,16 +327,19 @@ export async function runNotificationDispatch() {
       const breakdownRows = getMetricBreakdownRows(match);
       const prettyMatchScore = matchScore != null ? `${Math.round(matchScore)}/100` : "N/A";
       const plainTextBody = `Role: ${job.title}
+Company: ${companyName}
+Location: ${locationLabel}
 Match Score: ${prettyMatchScore}
-Opening Posted At (${recipientTimezone}): ${openingPostedTimestamp}
+Opening Posted At: ${openingPostedTimestamp}
 ${metricBreakdown}
 Explanation: ${match?.explanation ?? "A new opportunity matched your profile."}
 Apply: ${job.apply_url}`;
       const htmlBody = buildMatchEmailHtml({
+        companyName,
         roleTitle: job.title,
+        locationLabel,
         matchScore: prettyMatchScore,
         postedAtLabel: openingPostedTimestamp,
-        timezone: recipientTimezone,
         breakdownRows,
         explanation: match?.explanation ?? "A new opportunity matched your profile.",
         applyUrl: job.apply_url,
@@ -338,7 +349,7 @@ Apply: ${job.apply_url}`;
         const emailResult = await transporter.sendMail({
           from: smtpFrom,
           to: user.email,
-          subject: `New Match: ${job.title}`,
+          subject: `New Match at ${companyName}: ${job.title}`,
           text: plainTextBody,
           html: htmlBody,
         });
