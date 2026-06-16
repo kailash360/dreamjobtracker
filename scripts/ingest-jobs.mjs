@@ -8,6 +8,7 @@ import { tasks } from "@trigger.dev/sdk";
 const SUPPORTED_PROVIDERS = new Set(["greenhouse", "lever", "ashby", "workday", "custom"]);
 const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
 const CUSTOM_PROVIDER_MIN_DELAY_MS = 10_000;
+const CUSTOM_NEW_JOB_WINDOW_MS = 2 * 60 * 60 * 1000;
 const SHARED_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 
@@ -79,6 +80,26 @@ function getProviderConfig(company) {
   };
 }
 
+function getCustomAdapterKey(company) {
+  const providerConfig = getProviderConfig(company);
+  return (
+    safeText(providerConfig.adapter, "").toLowerCase() ||
+    safeText(providerConfig.company_key, "").toLowerCase() ||
+    safeText(company.name, "").toLowerCase().replace(/\s+/g, "")
+  );
+}
+
+function isUberCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  return getCustomAdapterKey(company).includes("uber");
+}
+
+function isGoldmanSachsCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("goldmansachs") || adapterKey.includes("goldman");
+}
+
 function getBoardTokenFromUrl(careerUrl) {
   try {
     const parsed = new URL(careerUrl);
@@ -147,6 +168,12 @@ async function runJobAiPipelineInBatches(queue, batchSize) {
     );
     console.info(`[ai-pipeline] queued batch ${Math.min(idx + size, queue.length)}/${queue.length}`);
   }
+}
+
+function toIsoOrNull(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 async function upsertJobByNaturalKey(db, payload) {
@@ -436,6 +463,75 @@ function normalizeJobFromJsonLd(jobPosting, fallbackApplyUrl, fallbackExternalId
   };
 }
 
+function absoluteUrlOrFallback(url, fallback) {
+  const safeFallback = safeText(fallback, "");
+  const safeUrl = safeText(url, "");
+  if (!safeUrl) return safeFallback;
+  try {
+    return new URL(safeUrl, safeFallback).toString();
+  } catch {
+    return safeFallback;
+  }
+}
+
+async function fetchDetailHtml(url) {
+  const safeUrl = safeText(url, "");
+  if (!safeUrl) return "";
+  try {
+    const response = await fetch(safeUrl, {
+      headers: { "user-agent": SHARED_USER_AGENT, accept: "text/html,application/xhtml+xml" },
+    });
+    if (!response.ok) return "";
+    return await response.text();
+  } catch {
+    return "";
+  }
+}
+
+function extractJobsFromCareerDom(html, fallbackCareerUrl, idPrefix) {
+  const anchorMatches = [...html.matchAll(/<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+  const jobs = [];
+  for (const [rawAnchor, href, anchorBody] of anchorMatches) {
+    const normalizedHref = absoluteUrlOrFallback(href, fallbackCareerUrl);
+    const looksLikeJob =
+      /\/jobs?\//i.test(normalizedHref) ||
+      /\/careers?\//i.test(normalizedHref) ||
+      /jobid=|job_id=|gh_jid=|lever\.co/i.test(normalizedHref);
+    if (!looksLikeJob) continue;
+
+    const titleFromAttr = /aria-label=["']([^"']+)["']/i.exec(rawAnchor)?.[1] ?? "";
+    const titleFromBody = anchorBody.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const title = safeText(titleFromAttr || titleFromBody, "");
+    if (!title || title.length < 3) continue;
+
+    const idMatch =
+      /jobs?\/([^/?#]+)/i.exec(normalizedHref)?.[1] ||
+      /jobid=([^&#]+)/i.exec(normalizedHref)?.[1] ||
+      /job_id=([^&#]+)/i.exec(normalizedHref)?.[1] ||
+      /gh_jid=([^&#]+)/i.exec(normalizedHref)?.[1] ||
+      null;
+    const externalId =
+      idMatch ??
+      `${idPrefix}-${crypto.createHash("sha1").update(`${title}|${normalizedHref}`).digest("hex").slice(0, 16)}`;
+
+    jobs.push({
+      externalJobId: externalId,
+      title,
+      location: null,
+      description: "",
+      applyUrl: normalizedHref,
+      postedAt: null,
+      rawJson: { href: normalizedHref, title, parser: "dom-anchor" },
+    });
+  }
+
+  const dedup = new Map();
+  for (const job of jobs) {
+    if (!dedup.has(job.externalJobId)) dedup.set(job.externalJobId, job);
+  }
+  return [...dedup.values()];
+}
+
 async function fetchUberCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -457,7 +553,7 @@ async function fetchUberCustomJobs(company) {
 
   // Fallback heuristic parser for JSON snippets.
   const heuristicMatches = [...html.matchAll(/"title":"([^"]+)".*?"url":"([^"]+)".*?"datePosted":"([^"]+)"/g)];
-  return heuristicMatches.map(([, title, url, datePosted]) => ({
+  const heuristicJobs = heuristicMatches.map(([, title, url, datePosted]) => ({
     externalJobId: `uber-${crypto.createHash("sha1").update(`${title}|${url}`).digest("hex").slice(0, 16)}`,
     title: safeText(title, "Untitled role"),
     location: null,
@@ -466,6 +562,59 @@ async function fetchUberCustomJobs(company) {
     postedAt: safeText(datePosted, null),
     rawJson: { title, url, datePosted, parser: "heuristic" },
   }));
+  if (heuristicJobs.length > 0) return heuristicJobs;
+  return extractJobsFromCareerDom(html, careerUrl, "uber-dom");
+}
+
+function extractGoldmanRoleId(value) {
+  const safeValue = safeText(value, "");
+  if (!safeValue) return null;
+  const match = /\/roles\/(\d+)/i.exec(safeValue);
+  return match?.[1] ?? null;
+}
+
+async function fetchGoldmanSachsCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const response = await fetch(careerUrl, {
+    headers: { "user-agent": SHARED_USER_AGENT, accept: "text/html,application/json" },
+  });
+  if (!response.ok) {
+    throw new Error(`Goldman Sachs custom request failed (${response.status})`);
+  }
+  const html = await response.text();
+
+  const roleMatches = [...html.matchAll(/["'](\/roles\/\d+)["']/gi)];
+  const rolePaths = [...new Set(roleMatches.map((match) => safeText(match[1], "")).filter(Boolean))];
+  if (rolePaths.length > 0) {
+    return rolePaths.map((rolePath) => {
+      const applyUrl = absoluteUrlOrFallback(rolePath, careerUrl);
+      const roleId = extractGoldmanRoleId(applyUrl);
+      return {
+        externalJobId: roleId ?? `goldmansachs-${crypto.createHash("sha1").update(applyUrl).digest("hex").slice(0, 16)}`,
+        title: roleId ? `Role ${roleId}` : "Untitled role",
+        location: null,
+        description: "",
+        applyUrl,
+        postedAt: null,
+        rawJson: { rolePath, roleId, parser: "goldman-role-link" },
+      };
+    });
+  }
+
+  const domJobs = extractJobsFromCareerDom(html, careerUrl, "goldmansachs-dom");
+  return domJobs.map((job) => {
+    const roleId = extractGoldmanRoleId(job.applyUrl) ?? extractGoldmanRoleId(job.externalJobId);
+    return {
+      ...job,
+      externalJobId:
+        roleId ?? `goldmansachs-${crypto.createHash("sha1").update(job.applyUrl).digest("hex").slice(0, 16)}`,
+      rawJson: {
+        ...(job.rawJson ?? {}),
+        roleId,
+      },
+    };
+  });
 }
 
 async function fetchGenericCustomJobs(company) {
@@ -480,24 +629,25 @@ async function fetchGenericCustomJobs(company) {
   const html = await response.text();
   const jsonLdEntries = parseJsonLdBlocks(html);
   const jobPostings = jsonLdEntries.flatMap((entry) => flattenJsonLdJobs(entry));
-  return jobPostings.map((posting, index) =>
+  const jsonLdJobs = jobPostings.map((posting, index) =>
     normalizeJobFromJsonLd(
       posting,
       careerUrl,
       `custom-${crypto.createHash("sha1").update(`${company.id}|${index}`).digest("hex").slice(0, 16)}`,
     ),
   );
+  if (jsonLdJobs.length > 0) return jsonLdJobs;
+  return extractJobsFromCareerDom(html, careerUrl, "custom-dom");
 }
 
 function resolveCustomAdapter(company) {
-  const providerConfig = getProviderConfig(company);
-  const adapterKey =
-    safeText(providerConfig.adapter, "").toLowerCase() ||
-    safeText(providerConfig.company_key, "").toLowerCase() ||
-    safeText(company.name, "").toLowerCase().replace(/\s+/g, "");
+  const adapterKey = getCustomAdapterKey(company);
 
   if (adapterKey.includes("uber")) {
     return fetchUberCustomJobs;
+  }
+  if (adapterKey.includes("goldmansachs") || adapterKey.includes("goldman")) {
+    return fetchGoldmanSachsCustomJobs;
   }
   return fetchGenericCustomJobs;
 }
@@ -526,6 +676,52 @@ async function scrapeJobs(company, providerType) {
     default:
       return [];
   }
+}
+
+async function filterCustomJobsForIngestion(db, company, providerType, jobs) {
+  const enriched = jobs.map((job) => {
+    const externalJobId = stableExternalId(job);
+    return {
+      ...job,
+      externalJobId,
+      postedAtIso: toIsoOrNull(job.postedAt),
+    };
+  });
+  if (enriched.length === 0) return [];
+
+  const topFiveIds = enriched.slice(0, 5).map((job) => job.externalJobId);
+  if (topFiveIds.length >= 5) {
+    const { data: topExisting, error: topError } = await db
+      .from("jobs")
+      .select("external_job_id")
+      .eq("company_id", company.id)
+      .eq("source_provider", providerType)
+      .in("external_job_id", topFiveIds);
+    if (topError) throw topError;
+    const topExistingSet = new Set((topExisting ?? []).map((row) => row.external_job_id).filter(Boolean));
+    if (topFiveIds.every((id) => topExistingSet.has(id))) {
+      return [];
+    }
+  }
+
+  const allIds = enriched.map((job) => job.externalJobId);
+  const { data: existingRows, error: existingError } = await db
+    .from("jobs")
+    .select("external_job_id")
+    .eq("company_id", company.id)
+    .eq("source_provider", providerType)
+    .in("external_job_id", allIds);
+  if (existingError) throw existingError;
+  const existingSet = new Set((existingRows ?? []).map((row) => row.external_job_id).filter(Boolean));
+  const cutoffMs = Date.now() - CUSTOM_NEW_JOB_WINDOW_MS;
+
+  return enriched.filter((job) => {
+    if (existingSet.has(job.externalJobId)) return false;
+    if (!job.postedAtIso) return false;
+    const postedMs = Date.parse(job.postedAtIso);
+    if (Number.isNaN(postedMs)) return false;
+    return postedMs >= cutoffMs;
+  });
 }
 
 export async function runIngestionJob() {
@@ -648,7 +844,26 @@ export async function runIngestionJob() {
 
     try {
       const jobs = await scrapeJobs(company, providerType);
-      const recentJobs = jobs.filter((job) => isWithinLookback(job.postedAt, lookbackStartMs));
+      let recentJobs =
+        providerType === "custom"
+          ? await filterCustomJobsForIngestion(db, company, providerType, jobs)
+          : jobs.filter((job) => isWithinLookback(job.postedAt, lookbackStartMs));
+      if (providerType === "custom" && (isUberCustomCompany(company) || isGoldmanSachsCustomCompany(company))) {
+        recentJobs = await Promise.all(
+          recentJobs.map(async (job) => {
+            const detailHtml = await fetchDetailHtml(job.applyUrl);
+            if (!detailHtml.trim()) return job;
+            return {
+              ...job,
+              description: detailHtml,
+              rawJson: {
+                ...(job.rawJson ?? {}),
+                detail_fetch: "success",
+              },
+            };
+          }),
+        );
+      }
       let companyUpserted = 0;
       let companyNewJobs = 0;
 
