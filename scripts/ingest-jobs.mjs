@@ -394,13 +394,21 @@ function isWithinLookback(postedAt, lookbackStartMs) {
 async function fetchGreenhouseJobs(company) {
   const token = getBoardTokenFromUrl(company.career_url);
   if (!token) return [];
-  const endpoint = `https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`;
-  const response = await fetch(endpoint);
+  const endpointWithContent = `https://boards-api.greenhouse.io/v1/boards/${token}/jobs?content=true`;
+  const endpointBasic = `https://boards-api.greenhouse.io/v1/boards/${token}/jobs`;
+
+  let response = await fetch(endpointWithContent, {
+    headers: { "user-agent": SHARED_USER_AGENT, accept: "application/json" },
+  });
   if (!response.ok) {
-    throw new Error(`Greenhouse request failed (${response.status})`);
+    response = await fetch(endpointBasic, {
+      headers: { "user-agent": SHARED_USER_AGENT, accept: "application/json" },
+    });
   }
+  if (!response.ok) throw new Error(`Greenhouse request failed (${response.status})`);
+
   const payload = await response.json();
-  return (payload.jobs ?? []).map((job) => ({
+  const jobs = (payload.jobs ?? []).map((job) => ({
     externalJobId: String(job.id),
     title: safeText(job.title, "Untitled role"),
     location: safeText(job.location?.name, null),
@@ -409,18 +417,32 @@ async function fetchGreenhouseJobs(company) {
     postedAt: job.updated_at ?? null,
     rawJson: job,
   }));
+  return Promise.all(
+    jobs.map(async (job) => {
+      if (job.description && job.description.trim().length > 120) return job;
+      const detailHtml = await fetchDetailHtml(job.applyUrl);
+      if (!detailHtml.trim()) return job;
+      return {
+        ...job,
+        description: detailHtml,
+        rawJson: { ...(job.rawJson ?? {}), detail_fetch: "success" },
+      };
+    }),
+  );
 }
 
 async function fetchLeverJobs(company) {
   const token = getBoardTokenFromUrl(company.career_url);
   if (!token) return [];
   const endpoint = `https://api.lever.co/v0/postings/${token}?mode=json`;
-  const response = await fetch(endpoint);
+  const response = await fetch(endpoint, {
+    headers: { "user-agent": SHARED_USER_AGENT, accept: "application/json" },
+  });
   if (!response.ok) {
     throw new Error(`Lever request failed (${response.status})`);
   }
   const payload = await response.json();
-  return (payload ?? []).map((job) => ({
+  const jobs = (payload ?? []).map((job) => ({
     externalJobId: String(job.id),
     title: safeText(job.text, "Untitled role"),
     location: safeText(job.categories?.location, null),
@@ -429,24 +451,113 @@ async function fetchLeverJobs(company) {
     postedAt: job.createdAt ? new Date(job.createdAt).toISOString() : null,
     rawJson: job,
   }));
+  return Promise.all(
+    jobs.map(async (job) => {
+      const detailHtml = await fetchDetailHtml(job.applyUrl);
+      if (!detailHtml.trim()) return job;
+      return {
+        ...job,
+        description: detailHtml,
+        rawJson: { ...(job.rawJson ?? {}), detail_fetch: "success" },
+      };
+    }),
+  );
 }
 
 async function fetchAshbyJobs(company) {
-  const response = await fetch(company.career_url);
+  const careerUrl = safeText(company.career_url, "");
+  const response = await fetch(careerUrl, {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "text/html,application/json",
+    },
+  });
   if (!response.ok) {
     throw new Error(`Ashby request failed (${response.status})`);
   }
   const html = await response.text();
+  const jobsById = new Map();
+
+  // Primary parser for Ashby job cards embedded in page payload.
+  const enrichedMatches = [
+    ...html.matchAll(
+      /"jobPostingId":"([^"]+)","title":"([^"]+)","locationName":"([^"]*)"(?:[^{}])*?"employmentType":"([^"]*)"(?:[^{}])*?"publishedDate":"([^"]*)"(?:[^{}])*?"jobUrl":"([^"]+)"/g,
+    ),
+  ];
+  for (const [, externalId, title, locationName, employmentType, publishedDate, jobUrl] of enrichedMatches) {
+    const normalizedId = safeText(externalId, "");
+    if (!normalizedId) continue;
+    jobsById.set(normalizedId, {
+      externalJobId: normalizedId,
+      title: safeText(title, "Untitled role"),
+      location: safeText(locationName, null),
+      description: "",
+      applyUrl: absoluteUrlOrFallback(jobUrl, careerUrl),
+      postedAt: toIsoOrNull(publishedDate),
+      rawJson: {
+        externalId: normalizedId,
+        title,
+        locationName,
+        employmentType: safeText(employmentType, null),
+        publishedDate: safeText(publishedDate, null),
+        parser: "ashby-enriched",
+      },
+    });
+  }
+
+  // Fallback parser for minimal payloads.
   const matches = [...html.matchAll(/"jobPostingId":"([^"]+)","title":"([^"]+)"/g)];
-  return matches.map(([, externalId, title]) => ({
-    externalJobId: externalId,
-    title: safeText(title, "Untitled role"),
-    location: null,
-    description: "",
-    applyUrl: company.career_url,
-    postedAt: null,
-    rawJson: { externalId, title },
-  }));
+  for (const [, externalId, title] of matches) {
+    const normalizedId = safeText(externalId, "");
+    if (!normalizedId || jobsById.has(normalizedId)) continue;
+    jobsById.set(normalizedId, {
+      externalJobId: normalizedId,
+      title: safeText(title, "Untitled role"),
+      location: null,
+      description: "",
+      applyUrl: careerUrl,
+      postedAt: null,
+      rawJson: { externalId: normalizedId, title, parser: "ashby-basic" },
+    });
+  }
+
+  // URL fallback for pages where only job links are rendered.
+  const anchorMatches = [...html.matchAll(/<a[^>]*href=["']([^"']*\/job\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
+  for (const [, href, body] of anchorMatches) {
+    const applyUrl = absoluteUrlOrFallback(href, careerUrl);
+    const externalId = /\/job\/([^/?#]+)/i.exec(applyUrl)?.[1] ?? null;
+    if (!externalId || jobsById.has(externalId)) continue;
+    const title = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    jobsById.set(externalId, {
+      externalJobId: externalId,
+      title: safeText(title, "Untitled role"),
+      location: null,
+      description: "",
+      applyUrl,
+      postedAt: null,
+      rawJson: { externalId, href: applyUrl, parser: "ashby-anchor" },
+    });
+  }
+
+  const jobs = [...jobsById.values()];
+  if (jobs.length === 0) return [];
+
+  // Enrich with per-role detail HTML so AI parsing gets full context.
+  const enrichedJobs = await Promise.all(
+    jobs.map(async (job) => {
+      const detailHtml = await fetchDetailHtml(job.applyUrl);
+      if (!detailHtml.trim()) return job;
+      return {
+        ...job,
+        description: detailHtml,
+        rawJson: {
+          ...(job.rawJson ?? {}),
+          detail_fetch: "success",
+        },
+      };
+    }),
+  );
+  return enrichedJobs;
 }
 
 async function fetchWorkdayJobs(company) {

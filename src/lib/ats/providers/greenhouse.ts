@@ -3,6 +3,16 @@ import type { ATSConnector, ATSConnectorContext, ConnectorSyncResult } from "../
 export class GreenhouseConnector implements ATSConnector {
   provider = "greenhouse" as const;
 
+  private async fetchDetailHtml(url: string) {
+    try {
+      const response = await fetch(url, { next: { revalidate: 60 } });
+      if (!response.ok) return "";
+      return await response.text();
+    } catch {
+      return "";
+    }
+  }
+
   private getBoardToken(careerUrl: string) {
     try {
       const parsed = new URL(careerUrl);
@@ -28,9 +38,13 @@ export class GreenhouseConnector implements ATSConnector {
       return { status: "fallback", jobs: [] };
     }
 
-    const endpoint = `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs?content=true`;
+    const endpointWithContent = `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs?content=true`;
+    const endpointBasic = `https://boards-api.greenhouse.io/v1/boards/${boardToken}/jobs`;
     try {
-      const response = await fetch(endpoint, { next: { revalidate: 60 } });
+      let response = await fetch(endpointWithContent, { next: { revalidate: 60 } });
+      if (!response.ok) {
+        response = await fetch(endpointBasic, { next: { revalidate: 60 } });
+      }
       if (!response.ok) {
         throw new Error(`Greenhouse request failed with status ${response.status}`);
       }
@@ -56,7 +70,20 @@ export class GreenhouseConnector implements ATSConnector {
           rawJson: job as Record<string, unknown>,
         })) ?? [];
 
-      return { status: "success", jobs };
+      const enrichedJobs = await Promise.all(
+        jobs.map(async (job) => {
+          if (job.description && job.description.trim().length > 120) return job;
+          const detailHtml = await this.fetchDetailHtml(job.applyUrl);
+          if (!detailHtml.trim()) return job;
+          return {
+            ...job,
+            description: detailHtml,
+            rawJson: { ...(job.rawJson ?? {}), detail_fetch: "success" },
+          };
+        }),
+      );
+
+      return { status: "success", jobs: enrichedJobs };
     } catch {
       return { status: "fallback", jobs: [] };
     }
