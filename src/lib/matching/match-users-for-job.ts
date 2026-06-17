@@ -47,9 +47,32 @@ function isRemoteLocation(input: string) {
   return value.includes("remote") || value.includes("anywhere");
 }
 
+function isIndiaLocation(input: string) {
+  const value = normalizeLocationToken(input);
+  if (!value) return false;
+  if (value.includes("india")) return true;
+  const indianCityTokens = [
+    "bengaluru",
+    "bangalore",
+    "hyderabad",
+    "pune",
+    "mumbai",
+    "delhi",
+    "gurugram",
+    "noida",
+    "chennai",
+    "kolkata",
+    "ahmedabad",
+    "kochi",
+    "indore",
+  ];
+  return indianCityTokens.some((city) => value.includes(city));
+}
+
 function normalizeLocationToken(input: string) {
   return input
     .toLowerCase()
+    .replace(/\banywhere in india\b/g, "anywhere india")
     .replace(/\bbangalore\b/g, "bengaluru")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
@@ -64,8 +87,12 @@ function hasLocationOverlap(candidateLocations: string[], jobLocations: string[]
   const normalizedCandidates = dedupeNonEmpty(candidateLocations.map(normalizeLocationToken));
   const normalizedJobs = dedupeNonEmpty(jobLocations.map(normalizeLocationToken));
   for (const candidateLocation of normalizedCandidates) {
+    if (candidateLocation === "anywhere") return true;
     for (const jobLocation of normalizedJobs) {
       if (!candidateLocation || !jobLocation) continue;
+      if (candidateLocation === "anywhere india" && isIndiaLocation(jobLocation)) {
+        return true;
+      }
       if (
         candidateLocation === jobLocation ||
         candidateLocation.includes(jobLocation) ||
@@ -81,6 +108,9 @@ function hasLocationOverlap(candidateLocations: string[], jobLocations: string[]
 function normalizeTextToken(input: string) {
   return input
     .toLowerCase()
+    .replace(/\b(mts|sde|swe)\s*[- ]?(\d+)\b/g, "software engineer $2")
+    .replace(/\b(mts|sde|swe)\b/g, "software engineer")
+    .replace(/\bsoftware development engineer\b/g, "software engineer")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -217,7 +247,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
     const experienceScore =
       requiredExperience <= 0
         ? 0
-        : userExperience >= requiredExperience
+        : userExperience + 1 >= requiredExperience
           ? 15
           : Math.max(0, Math.round((userExperience / requiredExperience) * 15));
 

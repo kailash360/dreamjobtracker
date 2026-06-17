@@ -69,7 +69,7 @@ export default async function CompleteProfilePage() {
             options={optionSets.workModes}
             defaultValues={profile?.preferred_work_modes ?? []}
           />
-          <label htmlFor="preferredLocations">Preferred Locations (Major Indian Cities)</label>
+          <label htmlFor="preferredLocations">Preferred Locations</label>
           <MultiSelectDropdown
             name="preferredLocations"
             placeholder="Select preferred locations"

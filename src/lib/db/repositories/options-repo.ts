@@ -18,6 +18,8 @@ const fallbackRoles: Option[] = [
 ];
 
 const fallbackLocations: Option[] = [
+  { key: "anywhere", label: "Anywhere" },
+  { key: "anywhere_india", label: "Anywhere in India" },
   { key: "bengaluru", label: "Bengaluru" },
   { key: "hyderabad", label: "Hyderabad" },
   { key: "pune", label: "Pune" },
@@ -54,9 +56,18 @@ export async function getProfileOptionSets() {
     db.from("work_mode_options").select("key,label").eq("is_active", true).order("label"),
   ]);
 
+  const locations = (locationsResult.data as Option[] | null) ?? fallbackLocations;
+  const ensuredLocations = [...locations];
+  if (!ensuredLocations.some((item) => item.label.toLowerCase() === "anywhere")) {
+    ensuredLocations.unshift({ key: "anywhere", label: "Anywhere" });
+  }
+  if (!ensuredLocations.some((item) => item.label.toLowerCase() === "anywhere in india")) {
+    ensuredLocations.unshift({ key: "anywhere_india", label: "Anywhere in India" });
+  }
+
   return {
     roles: (rolesResult.data as Option[] | null) ?? fallbackRoles,
-    locations: (locationsResult.data as Option[] | null) ?? fallbackLocations,
+    locations: ensuredLocations,
     workModes: (workModesResult.data as Option[] | null) ?? fallbackWorkModes,
   };
 }
