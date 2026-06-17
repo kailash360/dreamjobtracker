@@ -31,7 +31,7 @@
   --card: 220 24% 14%;
   --card-foreground: 210 20% 98%;
   --muted: 220 20% 20%;
-  --muted-foreground: 220 12% 65%;
+  --muted-foreground: 220 14% 72%;
   --border: 0 0% 100% / 0.08;
   --input: 0 0% 100% / 0.08;
   --primary: 217 91% 60%;
@@ -130,6 +130,15 @@ a {
 .nav-link.active {
   background: #dbeafe;
   color: var(--primary);
+}
+
+.dark .nav-link {
+  color: #cbd5e1;
+}
+
+.dark .nav-link.active {
+  background: rgba(96, 165, 250, 0.28);
+  color: #f8fafc;
 }
 
 .sidebar-collapsed .logo-text,
@@ -402,6 +411,100 @@ a {
   border: 1px solid var(--border);
 }
 
+.profile-edit-modal {
+  border: 1px solid #cbd5e1;
+  padding: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.profile-edit-header {
+  padding: 18px 20px 0px;
+  border-bottom: 1px solid var(--border);
+}
+
+.profile-edit-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  padding: 0 20px 16px;
+}
+
+.profile-edit-layout-tight {
+  margin-top: 8px;
+}
+
+.profile-edit-section {
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 12px;
+  background: #f8fafc;
+}
+
+.profile-edit-section-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.profile-edit-field {
+  display: grid;
+  gap: 6px;
+}
+
+.profile-edit-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.profile-edit-checkbox-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  max-height: 180px;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+  background: color-mix(in oklab, var(--surface), transparent 3%);
+}
+
+.profile-edit-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.profile-edit-textarea {
+  min-height: 88px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.profile-edit-actions {
+  position: sticky;
+  bottom: 0;
+  margin-top: 0;
+  padding: 12px 20px 16px;
+  border-top: 1px solid #cbd5e1;
+  background: color-mix(in oklab, var(--surface), transparent 2%);
+  justify-content: flex-end;
+}
+
+.dark .profile-edit-modal {
+  border-color: rgba(148, 163, 184, 0.36);
+}
+
+.dark .profile-edit-section {
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.dark .profile-edit-actions {
+  border-top-color: rgba(148, 163, 184, 0.32);
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -450,6 +553,12 @@ a {
   color: var(--text);
 }
 
+.dark .btn-secondary {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+}
+
 .input,
 .select {
   width: 100%;
@@ -471,17 +580,17 @@ a {
 }
 
 .badge-green {
-  color: var(--success);
+  color: hsl(var(--success));
   background: #dcfce7;
 }
 
 .badge-yellow {
-  color: var(--warning);
+  color: hsl(var(--warning));
   background: #ffedd5;
 }
 
 .badge-red {
-  color: var(--danger);
+  color: hsl(var(--destructive));
   background: #fef2f2;
 }
 
@@ -493,6 +602,31 @@ a {
 .badge-gray {
   color: #4b5563;
   background: #f3f4f6;
+}
+
+.dark .badge-blue {
+  color: #bfdbfe;
+  background: rgba(37, 99, 235, 0.24);
+}
+
+.dark .badge-green {
+  color: #86efac;
+  background: rgba(22, 163, 74, 0.24);
+}
+
+.dark .badge-yellow {
+  color: #fcd34d;
+  background: rgba(217, 119, 6, 0.26);
+}
+
+.dark .badge-red {
+  color: #fecaca;
+  background: rgba(220, 38, 38, 0.24);
+}
+
+.dark .badge-gray {
+  color: #cbd5e1;
+  background: rgba(100, 116, 139, 0.3);
 }
 
 .top-match-card {
@@ -540,6 +674,17 @@ a {
 .btn-track-untracked:hover {
   background: #0f172a;
   border-color: #0f172a;
+}
+
+.dark .btn-track-untracked {
+  background: #0b1220;
+  border-color: #1e293b;
+  color: #f8fafc;
+}
+
+.dark .btn-track-untracked:hover {
+  background: #111b2e;
+  border-color: #334155;
 }
 
 .alerts-toggle {
@@ -792,6 +937,21 @@ a {
 
   .score-help-grid {
     grid-template-columns: 1fr;
+  }
+
+  .profile-edit-layout {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .profile-edit-header {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .profile-edit-actions {
+    padding-left: 14px;
+    padding-right: 14px;
   }
 }
 

@@ -166,99 +166,130 @@ export function ProfileDetailsEditor({ initialProfile, optionSets, compact = fal
 
       {isOpen ? (
         <div className="modal-overlay">
-          <div className="card modal-card" style={{ width: "min(760px, 96vw)", maxHeight: "90vh" }}>
-            <h3 style={{ marginTop: 0 }}>Edit Profile</h3>
-            <div className="form-grid">
-              <label htmlFor="profile-full-name">Full Name</label>
-              <input
-                id="profile-full-name"
-                className="input"
-                value={draft.fullName}
-                onChange={(event) => setDraft((previous) => ({ ...previous, fullName: event.target.value }))}
-              />
+          <div className="card modal-card profile-edit-modal" style={{ width: "min(760px, 96vw)", maxHeight: "90vh" }}>
+            <div className="profile-edit-header">
+              <h3 className="m-0">Edit Profile</h3>
+              <p className="muted m-0 mt-1">Update your profile and preference settings.</p>
+            </div>
 
-              <label htmlFor="profile-current-role">Current Role</label>
-              <select
-                id="profile-current-role"
-                className="select"
-                value={draft.currentRole}
-                onChange={(event) => setDraft((previous) => ({ ...previous, currentRole: event.target.value }))}
-              >
-                <option value="">Select current role</option>
-                {optionSets.roles.map((role) => (
-                  <option key={role.key} value={role.label}>
-                    {role.label}
-                  </option>
-                ))}
-              </select>
-
-              <label htmlFor="profile-years">Years of Experience</label>
-              <input
-                id="profile-years"
-                className="input"
-                type="number"
-                min={0}
-                value={draft.yearsOfExperience}
-                onChange={(event) => setDraft((previous) => ({ ...previous, yearsOfExperience: event.target.value }))}
-              />
-
-              <label htmlFor="profile-skills">Skills (comma-separated)</label>
-              <input
-                id="profile-skills"
-                className="input"
-                value={draft.skills}
-                onChange={(event) => setDraft((previous) => ({ ...previous, skills: event.target.value }))}
-              />
-
-              <label>Preferred Roles</label>
-              <MultiSelectDropdown
-                placeholder="Select preferred roles"
-                options={optionSets.roles}
-                selectedValues={draft.preferredRoles}
-                onChange={(values) => setDraft((previous) => ({ ...previous, preferredRoles: values }))}
-              />
-
-              <label>Preferred Job Types</label>
-              <MultiSelectDropdown
-                placeholder="Select preferred job types"
-                options={jobTypeOptions}
-                selectedValues={draft.preferredJobTypes}
-                onChange={(values) => setDraft((previous) => ({ ...previous, preferredJobTypes: values }))}
-              />
-
-              <label>Preferred Locations</label>
-              <div className="card form-grid">
-                {optionSets.locations.map((location) => (
-                  <label key={location.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="profile-edit-layout profile-edit-layout-tight">
+              <section className="profile-edit-section">
+                <h4 className="m-0 profile-edit-section-title">Basic Information</h4>
+                <div className="form-grid mt-3">
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label" htmlFor="profile-full-name">Full Name</label>
                     <input
-                      type="checkbox"
-                      checked={draft.preferredLocations.includes(location.label)}
-                      onChange={() => toggleSelection("preferredLocations", location.label)}
+                      id="profile-full-name"
+                      className="input"
+                      value={draft.fullName}
+                      onChange={(event) => setDraft((previous) => ({ ...previous, fullName: event.target.value }))}
                     />
-                    <span>{location.label}</span>
-                  </label>
-                ))}
-              </div>
+                  </div>
 
-              <label>Preferred Work Modes</label>
-              <div className="card form-grid">
-                {optionSets.workModes.map((mode) => (
-                  <label key={mode.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label" htmlFor="profile-current-role">Current Role</label>
+                    <select
+                      id="profile-current-role"
+                      className="select"
+                      value={draft.currentRole}
+                      onChange={(event) => setDraft((previous) => ({ ...previous, currentRole: event.target.value }))}
+                    >
+                      <option value="">Select current role</option>
+                      {optionSets.roles.map((role) => (
+                        <option key={role.key} value={role.label}>
+                          {role.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label" htmlFor="profile-years">Years of Experience</label>
                     <input
-                      type="checkbox"
-                      checked={draft.preferredWorkModes.includes(mode.label)}
-                      onChange={() => toggleSelection("preferredWorkModes", mode.label)}
+                      id="profile-years"
+                      className="input"
+                      type="number"
+                      min={0}
+                      value={draft.yearsOfExperience}
+                      onChange={(event) => setDraft((previous) => ({ ...previous, yearsOfExperience: event.target.value }))}
                     />
-                    <span>{mode.label}</span>
-                  </label>
-                ))}
-              </div>
+                  </div>
+
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label" htmlFor="profile-skills">Skills (comma-separated)</label>
+                    <textarea
+                      id="profile-skills"
+                      className="input profile-edit-textarea"
+                      rows={3}
+                      value={draft.skills}
+                      onChange={(event) => setDraft((previous) => ({ ...previous, skills: event.target.value }))}
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section className="profile-edit-section">
+                <h4 className="m-0 profile-edit-section-title">Job Preferences</h4>
+                <div className="form-grid mt-3">
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label">Preferred Roles</label>
+                    <MultiSelectDropdown
+                      placeholder="Select preferred roles"
+                      options={optionSets.roles}
+                      selectedValues={draft.preferredRoles}
+                      onChange={(values) => setDraft((previous) => ({ ...previous, preferredRoles: values }))}
+                    />
+                  </div>
+
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label">Preferred Job Types</label>
+                    <MultiSelectDropdown
+                      placeholder="Select preferred job types"
+                      options={jobTypeOptions}
+                      selectedValues={draft.preferredJobTypes}
+                      onChange={(values) => setDraft((previous) => ({ ...previous, preferredJobTypes: values }))}
+                    />
+                  </div>
+
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label">Preferred Locations</label>
+                    <div className="profile-edit-checkbox-panel">
+                      {optionSets.locations.map((location) => (
+                        <label key={location.key} className="profile-edit-checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={draft.preferredLocations.includes(location.label)}
+                            onChange={() => toggleSelection("preferredLocations", location.label)}
+                          />
+                          <span>{location.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label">Preferred Work Modes</label>
+                    <div className="profile-edit-checkbox-panel">
+                      {optionSets.workModes.map((mode) => (
+                        <label key={mode.key} className="profile-edit-checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={draft.preferredWorkModes.includes(mode.label)}
+                            onChange={() => toggleSelection("preferredWorkModes", mode.label)}
+                          />
+                          <span>{mode.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </section>
             </div>
 
             {error ? <p className="badge badge-red">{error}</p> : null}
 
-            <div className="actions-row" style={{ marginTop: 12 }}>
-              <button className="btn btn-primary" type="button" onClick={saveProfile} disabled={isSaving}>
+            <div className="actions-row profile-edit-actions">
+              <button className="btn btn-track-untracked" type="button" onClick={saveProfile} disabled={isSaving}>
                 {isSaving ? "Saving..." : "Save"}
               </button>
               <button className="btn btn-secondary" type="button" onClick={() => setIsOpen(false)} disabled={isSaving}>
