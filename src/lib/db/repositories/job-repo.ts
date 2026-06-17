@@ -116,6 +116,60 @@ export async function listUserMatches(userId: string, minScore?: number) {
   return data ?? [];
 }
 
+export async function listTopUserMatches(userId: string, limit = 6) {
+  const db = getDbClient();
+  if (!db) {
+    return mockMatches
+      .filter((row) => row.user_id === userId)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+  }
+
+  const { data, error } = await db
+    .from("job_matches")
+    .select("*, jobs(*)")
+    .eq("user_id", userId)
+    .order("score", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function listUserMatchScores(userId: string) {
+  const db = getDbClient();
+  if (!db) {
+    return mockMatches.filter((row) => row.user_id === userId).map((row) => row.score);
+  }
+
+  const { data, error } = await db
+    .from("job_matches")
+    .select("score")
+    .eq("user_id", userId);
+  if (error) throw error;
+  return (data ?? [])
+    .map((row) => Number((row as { score?: number | string | null }).score ?? 0))
+    .filter((value) => Number.isFinite(value));
+}
+
+export async function listUserMatchesForJobs(userId: string, jobIds: string[]) {
+  const db = getDbClient();
+  if (!db) {
+    return mockMatches
+      .filter((row) => row.user_id === userId)
+      .filter((row) => jobIds.includes(row.job_id));
+  }
+
+  if (jobIds.length === 0) return [];
+
+  const { data, error } = await db
+    .from("job_matches")
+    .select("*, jobs(*)")
+    .eq("user_id", userId)
+    .in("job_id", jobIds);
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function listNotifications(userId: string): Promise<NotificationRow[]> {
   const db = getDbClient();
   if (!db) {
@@ -130,11 +184,12 @@ export async function listNotifications(userId: string): Promise<NotificationRow
   return (data ?? []) as NotificationRow[];
 }
 
-export async function listNotificationsDetailed(userId: string): Promise<NotificationListItem[]> {
+export async function listNotificationsDetailed(userId: string, limit = 20): Promise<NotificationListItem[]> {
   const db = getDbClient();
   if (!db) {
     return mockNotifications
       .filter((row) => row.user_id === userId)
+      .slice(0, limit)
       .map((row) => ({
         ...row,
         job_title: null,
@@ -147,7 +202,8 @@ export async function listNotificationsDetailed(userId: string): Promise<Notific
     .from("notifications")
     .select("id,user_id,job_id,status,sent_at,dedup_key,error_message,provider_message_id,created_at,jobs(title,company_id)")
     .eq("user_id", userId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(limit);
   if (error) throw error;
 
   const rows = (data ?? []) as Array<

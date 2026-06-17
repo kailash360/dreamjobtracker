@@ -10,11 +10,15 @@ type NotificationPreferencesProps = {
 const MIN_NOTIFICATION_SCORE = 5;
 
 export function NotificationPreferences({ profile }: NotificationPreferencesProps) {
-  const [score, setScore] = useState(Math.max(profile?.minimum_notification_score ?? 70, MIN_NOTIFICATION_SCORE));
+  const initialScore = Math.max(profile?.minimum_notification_score ?? 70, MIN_NOTIFICATION_SCORE);
+  const [score, setScore] = useState(initialScore);
+  const [savedScore, setSavedScore] = useState(initialScore);
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const hasScoreChanged = score !== savedScore;
 
   async function saveThreshold() {
+    if (!hasScoreChanged) return;
     setIsSaving(true);
     setMessage(null);
     const response = await fetch("/api/profile", {
@@ -26,6 +30,9 @@ export function NotificationPreferences({ profile }: NotificationPreferencesProp
     });
     const result = (await response.json()) as { success?: boolean; error?: string };
     setIsSaving(false);
+    if (result.success) {
+      setSavedScore(score);
+    }
     setMessage(result.success ? "Saved notification threshold." : result.error ?? "Failed to save settings.");
   }
 
@@ -43,8 +50,13 @@ export function NotificationPreferences({ profile }: NotificationPreferencesProp
         className="w-full"
       />
       <div className="actions-row mt-3 justify-end">
-        <button className="btn btn-primary" type="button" onClick={saveThreshold} disabled={isSaving}>
-          {isSaving ? "Saving..." : "Save Threshold"}
+        <button
+          className="btn btn-track-untracked"
+          type="button"
+          onClick={saveThreshold}
+          disabled={isSaving || !hasScoreChanged}
+        >
+          {isSaving ? "Saving..." : "Update Threshold"}
         </button>
       </div>
       {message ? <p className="muted">{message}</p> : null}

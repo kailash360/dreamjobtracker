@@ -1,10 +1,12 @@
 import type { ATSProvider } from "@/types/domain";
 import type { CustomCompanyAdapter } from "./types";
+import { IBMAdapter } from "./custom/ibm/IBMAdapter";
 import { UberAdapter } from "./custom/uber/UberAdapter";
 
 type CustomAdapterFactory = (careerUrl: string) => CustomCompanyAdapter;
 
 const customAdapterRegistry: Record<string, CustomAdapterFactory> = {
+  ibm: (careerUrl) => new IBMAdapter(careerUrl),
   uber: (careerUrl) => new UberAdapter(careerUrl),
   google: (careerUrl) => new UberAdapter(careerUrl),
   microsoft: (careerUrl) => new UberAdapter(careerUrl),

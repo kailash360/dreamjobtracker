@@ -6,8 +6,8 @@ import {
 } from "@/lib/db/repositories/job-repo";
 import { sendJobNotification } from "@/lib/email/send";
 
-export async function getUserNotifications(userId: string) {
-  return listNotificationsDetailed(userId);
+export async function getUserNotifications(userId: string, limit = 20) {
+  return listNotificationsDetailed(userId, limit);
 }
 
 export async function notifyUserForMatch(input: {

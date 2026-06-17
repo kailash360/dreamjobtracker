@@ -4,6 +4,7 @@ import { AshbyConnector } from "./providers/ashby";
 import { GreenhouseConnector } from "./providers/greenhouse";
 import { LeverConnector } from "./providers/lever";
 import { WorkdayConnector } from "./providers/workday";
+import { CustomConnector } from "./providers/custom";
 import { getDbClient } from "@/lib/db/client";
 import { createAndNormalizeJob } from "@/lib/pipeline/processing";
 
@@ -12,6 +13,7 @@ const registry: Partial<Record<ATSProvider, ATSConnector>> = {
   greenhouse: new GreenhouseConnector(),
   lever: new LeverConnector(),
   workday: new WorkdayConnector(),
+  custom: new CustomConnector(),
 };
 
 export function getATSConnector(provider: ATSProvider): ATSConnector {
@@ -27,6 +29,7 @@ export async function syncCompanyJobs(input: {
   companyName: string;
   careerUrl: string;
   provider: ATSProvider;
+  adapterKey?: string;
 }) {
   const connector = getATSConnector(input.provider);
   const startedAt = new Date().toISOString();
@@ -52,6 +55,7 @@ export async function syncCompanyJobs(input: {
       companyId: input.companyId,
       careerUrl: input.careerUrl,
       companyName: input.companyName,
+      adapterKey: input.adapterKey,
     });
 
     let syncedCount = 0;

@@ -16,6 +16,7 @@ type ProfileDetailsEditorProps = {
     locations: Option[];
     workModes: Option[];
   };
+  compact?: boolean;
 };
 
 type EditState = {
@@ -50,7 +51,7 @@ function toEditState(profile: ProfileRow | null): EditState {
   };
 }
 
-export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDetailsEditorProps) {
+export function ProfileDetailsEditor({ initialProfile, optionSets, compact = false }: ProfileDetailsEditorProps) {
   const [profile, setProfile] = useState<ProfileRow | null>(initialProfile);
   const [isOpen, setIsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -123,41 +124,45 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
 
   return (
     <>
-      <section className="actions-row" style={{ justifyContent: "flex-end", marginBottom: 12 }}>
+      <section className={compact ? "flex justify-end" : "actions-row"} style={compact ? undefined : { justifyContent: "flex-end", marginBottom: 12 }}>
         <button className="btn btn-secondary" type="button" onClick={openModal}>
           Edit Details
         </button>
       </section>
-      <section className="grid grid-3">
-        <article className="card">
-          <h3>About</h3>
-          <p className="muted" style={{ marginTop: 12 }}>
-            {profile?.full_name ?? "Add your name"}, {profile?.current_role ?? "add current role"}
-          </p>
-        </article>
-        <article className="card">
-          <h3>Skills</h3>
-          <div className="actions-row">
-            {(profile?.skills ?? []).length === 0 ? (
-              <p className="muted">{skillsLabel}</p>
-            ) : (
-              (profile?.skills ?? []).map((skill) => (
-                <span key={skill} className="badge badge-blue">
-                  {skill}
-                </span>
-              ))
-            )}
-          </div>
-        </article>
-        <article className="card">
-          <h3>Preferences</h3>
-          <p className="muted">{locationsLabel}</p>
-        </article>
-      </section>
-      <section className="card mt-16">
-        <h3>Work Mode Preference</h3>
-        <p className="muted">{workModesLabel}</p>
-      </section>
+      {!compact ? (
+        <>
+          <section className="grid grid-3">
+            <article className="card">
+              <h3>About</h3>
+              <p className="muted" style={{ marginTop: 12 }}>
+                {profile?.full_name ?? "Add your name"}, {profile?.current_role ?? "add current role"}
+              </p>
+            </article>
+            <article className="card">
+              <h3>Skills</h3>
+              <div className="actions-row">
+                {(profile?.skills ?? []).length === 0 ? (
+                  <p className="muted">{skillsLabel}</p>
+                ) : (
+                  (profile?.skills ?? []).map((skill) => (
+                    <span key={skill} className="badge badge-blue">
+                      {skill}
+                    </span>
+                  ))
+                )}
+              </div>
+            </article>
+            <article className="card">
+              <h3>Preferences</h3>
+              <p className="muted">{locationsLabel}</p>
+            </article>
+          </section>
+          <section className="card mt-16">
+            <h3>Work Mode Preference</h3>
+            <p className="muted">{workModesLabel}</p>
+          </section>
+        </>
+      ) : null}
 
       {isOpen ? (
         <div className="modal-overlay">

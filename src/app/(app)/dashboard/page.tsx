@@ -1,11 +1,14 @@
 import { PageHeader } from "@/components/layout/app-shell";
+import Link from "next/link";
 import { getAuthContext } from "@/lib/auth/session";
-import { getTrackedCompanies } from "@/lib/db/repositories/company-repo";
-import { listUserMatches } from "@/lib/db/repositories/job-repo";
+import { getTrackedCompaniesCount } from "@/lib/db/repositories/company-repo";
+import { listTopUserMatches, listUserMatchScores } from "@/lib/db/repositories/job-repo";
 import { getUserNotifications } from "@/lib/notifications/service";
 import { getDbClient } from "@/lib/db/client";
 import { TopMatchesGrid } from "@/components/dashboard/top-matches-grid";
-import { Building2, CalendarClock, ExternalLink, BriefcaseBusiness } from "lucide-react";
+import { ScoreCalculationHelp } from "@/components/dashboard/score-calculation-help";
+import { Building2, CalendarClock, ExternalLink, BriefcaseBusiness, Sparkles } from "lucide-react";
+import { getMatchScoreMeta } from "@/lib/matching/match-score-meta";
 
 function formatLocalDateTime(value: string) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -19,9 +22,14 @@ function formatLocalDateTime(value: string) {
 
 export default async function DashboardPage() {
   const { user } = await getAuthContext();
-  const trackedCompanies = user ? await getTrackedCompanies(user.id) : [];
-  const matches = user ? await listUserMatches(user.id) : [];
-  const notifications = user ? await getUserNotifications(user.id) : [];
+  const [trackedCompaniesCount, matches, matchScores, notifications] = user
+    ? await Promise.all([
+        getTrackedCompaniesCount(user.id),
+        listTopUserMatches(user.id, 6),
+        listUserMatchScores(user.id),
+        getUserNotifications(user.id, 3),
+      ])
+    : [0, [], [], []];
   const companyIds = [
     ...new Set(
       matches
@@ -38,38 +46,48 @@ export default async function DashboardPage() {
     }
   }
   const avgScore =
-    matches.length > 0
+    matchScores.length > 0
       ? Math.round(
-          matches.reduce((total, row) => total + Number(("score" in row ? row.score : 0)), 0) / matches.length,
+          matchScores.reduce((total, score) => total + Number(score), 0) / matchScores.length,
         )
       : 0;
-  const applyUrlByJobId = new Map(
-    matches
-      .map((match) => {
-        const item = match as { job_id?: string | null; jobs?: { apply_url?: string | null } | null };
-        return [item.job_id ?? "", item.jobs?.apply_url ?? null] as const;
-      })
-      .filter(([jobId, applyUrl]) => Boolean(jobId) && Boolean(applyUrl)),
-  );
+  const notificationJobIds = [...new Set(notifications.map((notification) => notification.job_id).filter(Boolean))] as string[];
+  const applyUrlByJobId = new Map<string, string>();
+  if (notificationJobIds.length > 0) {
+    const db = getDbClient();
+    if (db) {
+      const { data: jobs } = await db.from("jobs").select("id,apply_url").in("id", notificationJobIds);
+      for (const row of jobs ?? []) {
+        const job = row as { id?: string | null; apply_url?: string | null };
+        if (job.id && job.apply_url) applyUrlByJobId.set(job.id, job.apply_url);
+      }
+    }
+  }
 
   return (
     <>
       <PageHeader
         title={`Good Evening${user?.email ? "" : ""}`}
-        subtitle={`${matches.length} new jobs found today. Focus on your strongest matches first.`}
+        subtitle={`${matchScores.length} new jobs found today. Focus on your strongest matches first.`}
       />
+
+      <div className="mt-16" style={{marginTop: 16}}>
+        <ScoreCalculationHelp />
+      </div>
+
+
       <section className="grid grid-4">
         <article className="card">
           <p className="muted">Profile Completion</p>
-          <h3>{Math.min(100, 40 + (trackedCompanies.length > 0 ? 20 : 0) + (matches.length > 0 ? 20 : 0))}%</h3>
+          <h3>{Math.min(100, 40 + (trackedCompaniesCount > 0 ? 20 : 0) + (matchScores.length > 0 ? 20 : 0))}%</h3>
         </article>
         <article className="card">
           <p className="muted">Jobs Today</p>
-          <h3>{matches.length}</h3>
+          <h3>{matchScores.length}</h3>
         </article>
         <article className="card">
           <p className="muted">Companies Tracked</p>
-          <h3>{trackedCompanies.length}</h3>
+          <h3>{trackedCompaniesCount}</h3>
         </article>
         <article className="card">
           <p className="muted">Average Match</p>
@@ -100,46 +118,68 @@ export default async function DashboardPage() {
         companyNameById={Object.fromEntries(companyNameById.entries())}
       />
 
-      <section className="card mt-16">
+      <section className="card mt-16" style={{marginBottom: 16}}>
         <h3>Recent Notifications</h3>
-        <div className="divide-y divide-slate-100">
+        <div className="grid">
           {notifications.length === 0 ? (
-            <p className="muted">No notifications yet. Track companies to get curated alerts.</p>
+            <article className="card">
+              <p className="muted">No notifications yet. Track companies to get curated alerts.</p>
+            </article>
           ) : (
-            notifications.slice(0, 5).map((notification) => (
-              <article key={notification.id} className="py-4">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="m-0 flex items-center text-base font-semibold">
-                      <BriefcaseBusiness size={15} style={{ marginRight: 4 }} />
-                      {notification.job_title ?? "New job match"}
+            notifications.slice(0, 3).map((notification) => {
+              const score = Math.round(notification.match_score ?? 0);
+              const tone = getMatchScoreMeta(score).tone;
+              return (
+                <article key={notification.id} className="card top-match-card notifications-item-card dashboard-notification-card">
+                  <div className="notifications-item-left">
+                    <p className="m-0 flex items-center text-base font-semibold notifications-role">
+                      <BriefcaseBusiness size={15} className="notifications-icon" />
+                      <span>{notification.job_title ?? "New job match"}</span>
                     </p>
-                    <p className="muted m-0 mt-1 flex items-center text-[14px] leading-tight">
-                      <Building2 size={13} style={{ marginRight: 4 }} />
-                      {notification.company_name ?? "Tracked company"}
+                    <p className="muted m-0 flex items-center text-[14px]">
+                      <Building2 size={13} className="notifications-icon" />
+                      <span>{notification.company_name ?? "Tracked company"}</span>
                     </p>
-                    <p className="muted m-0 mt-1 flex items-center text-[14px] leading-tight">
-                      <CalendarClock size={13} style={{ marginRight: 4 }} />
-                      {notification.sent_at ? formatLocalDateTime(notification.sent_at) : "Just now"}
+                    <p className="muted m-0 flex items-center text-[14px]">
+                      <CalendarClock size={13} className="notifications-icon" />
+                      <span>{notification.sent_at ? formatLocalDateTime(notification.sent_at) : "Just now"}</span>
                     </p>
                   </div>
-                  <div className="shrink-0">
-                    <p className="m-0 flex items-center text-sm">
-                      <ExternalLink size={13} style={{ marginRight: 4 }} />
+                  <div className="notifications-item-right">
+                    <p className="m-0 text-[14px] notifications-score-wrap">
+                      <span className={`badge ${tone} notifications-score-chip`}>
+                        <Sparkles size={13} style={{ marginRight: 4 }} />
+                        {score}% Match
+                      </span>
+                    </p>
+                    <div className="notifications-actions">
                       {applyUrlByJobId.get(notification.job_id ?? "") ? (
-                        <a href={applyUrlByJobId.get(notification.job_id ?? "") ?? "#"} target="_blank" rel="noreferrer">
-                          Apply Link
+                        <a
+                          className="btn btn-track-untracked notifications-action-btn dashboard-notification-apply-btn"
+                          href={applyUrlByJobId.get(notification.job_id ?? "") ?? "#"}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <ExternalLink size={13} />
+                          Apply
                         </a>
                       ) : (
-                        <span className="muted">Apply link unavailable</span>
+                        <span className="muted text-sm">Apply link unavailable</span>
                       )}
-                    </p>
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))
+                </article>
+              );
+            })
           )}
         </div>
+        {notifications.length > 0 ? (
+          <div className="actions-row mt-3" style={{marginTop: 16}}>
+            <Link href="/notifications" className="btn btn-track-untracked dashboard-see-all-btn">
+              See All Notifications
+            </Link>
+          </div>
+        ) : null}
       </section>
     </>
   );

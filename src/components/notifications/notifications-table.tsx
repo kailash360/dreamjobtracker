@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Building2, BriefcaseBusiness, CalendarClock, MapPin, Sparkles } from "lucide-react";
 import type { NotificationListItem } from "@/lib/db/repositories/job-repo";
+import { getMatchScoreMeta } from "@/lib/matching/match-score-meta";
 
 type MatchLike = {
   job_id?: string;
@@ -81,13 +82,6 @@ function getBreakdown(match?: MatchLike | null) {
   ];
 }
 
-function getScoreMeta(score: number) {
-  if (score >= 90) return { tone: "badge-green", label: "Strong Match" };
-  if (score >= 75) return { tone: "badge-blue", label: "Great Match" };
-  if (score >= 60) return { tone: "badge-yellow", label: "Good Match" };
-  return { tone: "badge-gray", label: "Weak Match" };
-}
-
 export function NotificationsTable({
   notifications,
   matches,
@@ -125,7 +119,7 @@ export function NotificationsTable({
             notifications.slice(0, 20).map((notification) => {
               const match = matchByJobId.get(notification.job_id);
               const score = toNumber(notification.match_score) ?? toNumber(match?.match_score) ?? toNumber(match?.score) ?? 0;
-              const tone = score >= 90 ? "badge-green" : score >= 75 ? "badge-blue" : score >= 60 ? "badge-yellow" : "badge-gray";
+              const tone = getMatchScoreMeta(score).tone;
               return (
                 <article key={notification.id} className="card top-match-card notifications-item-card">
                   <div className="notifications-item-left">
@@ -153,9 +147,25 @@ export function NotificationsTable({
                         {Math.round(score)}% Match
                       </span>
                     </p>
-                    <button className="btn btn-track-untracked notifications-action-btn" type="button" onClick={() => setSelected(notification)}>
-                      View Analysis
-                    </button>
+                    <div className="notifications-actions">
+                      {match?.jobs?.apply_url ? (
+                        <a
+                          className="btn btn-secondary notifications-action-btn"
+                          href={match.jobs.apply_url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Apply
+                        </a>
+                      ) : null}
+                      <button
+                        className="btn btn-track-untracked notifications-action-btn"
+                        type="button"
+                        onClick={() => setSelected(notification)}
+                      >
+                        View Analysis
+                      </button>
+                    </div>
                   </div>
                 </article>
               );
@@ -179,20 +189,24 @@ export function NotificationsTable({
               </button>
             </div>
 
-            <div className="grid" style={{ marginBottom: 16 }}>
-              <article className="card">
+            <div className="grid form-grid-2" style={{ marginBottom: 12, gap: 8 }}>
+              <article className="card" style={{ paddingTop: 10, paddingBottom: 10 }}>
                 <p className="muted" style={{ margin: 0 }}>Role</p>
-                <p style={{ margin: "4px 0 0", fontWeight: 600 }}>{selected.job_title ?? selectedMatch?.jobs?.title ?? "Unknown role"}</p>
+                <p style={{ margin: "2px 0 0", fontWeight: 600 }}>{selected.job_title ?? selectedMatch?.jobs?.title ?? "Unknown role"}</p>
               </article>
-              <article className="card text-[14px]">
+              <article className="card text-[14px]" style={{ paddingTop: 10, paddingBottom: 10 }}>
                 <p className="muted" style={{ margin: 0 }}>Company</p>
-                <p style={{ margin: "0", fontWeight: 600 }}>{selected.company_name ?? "Unknown company"}</p>
+                <p style={{ margin: "0", fontWeight: 600, fontSize: 16 }}>{selected.company_name ?? "Unknown company"}</p>
               </article>
-              <article className="card">
+              <article className="card" style={{ paddingTop: 10, paddingBottom: 10 }}>
+                <p className="muted" style={{ margin: 0 }}>Location</p>
+                <p style={{ margin: "0", fontWeight: 600 }}>{selectedMatch?.jobs?.location ?? "Not specified"}</p>
+              </article>
+              <article className="card" style={{ paddingTop: 10, paddingBottom: 10 }}>
                 <p className="muted" style={{ margin: 0 }}>Date</p>
                 <p style={{ margin: "0", fontWeight: 600 }}>{formatDateTime(selectedMatch?.jobs?.posted_at)}</p>
               </article>
-              <article className="card">
+              <article className="card" style={{ paddingTop: 10, paddingBottom: 10 }}>
                 <p className="muted" style={{ margin: 0 }}>Apply Link</p>
                 <p style={{ margin: "4px 0 0", fontWeight: 600 }}>
                   {selectedMatch?.jobs?.apply_url ? (
@@ -204,11 +218,11 @@ export function NotificationsTable({
                   )}
                 </p>
               </article>
-              <article className="card">
+              <article className="card" style={{ paddingTop: 10, paddingBottom: 10 }}>
                 <p className="muted" style={{ margin: 0 }}>Match Score</p>
-                <p style={{ margin: "4px 0 0" }}>
-                  <span className={`badge ${getScoreMeta(Number(selectedScore ?? 0)).tone}`}>
-                    {getScoreMeta(Number(selectedScore ?? 0)).label} {selectedScore != null ? `${Math.round(selectedScore)}%` : "N/A"}
+                <p style={{ margin: "2px 0 0" }}>
+                  <span className={`badge ${getMatchScoreMeta(Number(selectedScore ?? 0)).tone}`}>
+                    {getMatchScoreMeta(Number(selectedScore ?? 0)).label} {selectedScore != null ? `${Math.round(selectedScore)}%` : "N/A"}
                   </span>
                 </p>
               </article>

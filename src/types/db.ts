@@ -36,6 +36,7 @@ export interface CompanyRow {
   last_sync_at?: string | null;
   career_url: string;
   is_active: boolean;
+  created_at: string;
 }
 
 export interface JobRow {

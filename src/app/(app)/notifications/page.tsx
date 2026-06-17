@@ -2,13 +2,13 @@ import { PageHeader } from "@/components/layout/app-shell";
 import { NotificationsTable } from "@/components/notifications/notifications-table";
 import { getAuthContext } from "@/lib/auth/session";
 import { getUserNotifications } from "@/lib/notifications/service";
-import { listUserMatches } from "@/lib/db/repositories/job-repo";
+import { listUserMatchesForJobs } from "@/lib/db/repositories/job-repo";
 
 export default async function NotificationsPage() {
   const { user } = await getAuthContext();
-  const [notifications, matches] = user
-    ? await Promise.all([getUserNotifications(user.id), listUserMatches(user.id)])
-    : [[], []];
+  const notifications = user ? await getUserNotifications(user.id, 20) : [];
+  const jobIds = [...new Set(notifications.map((item) => item.job_id).filter((id): id is string => Boolean(id)))];
+  const matches = user ? await listUserMatchesForJobs(user.id, jobIds) : [];
 
   return (
     <>

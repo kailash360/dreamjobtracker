@@ -6,6 +6,7 @@ import { formatDateTime12Hour } from "@/lib/date-time-format";
 type ResumeUploaderProps = {
   initialResumeUrl?: string | null;
   initialLastUploadedAt?: string | null;
+  showSteps?: boolean;
 };
 
 function formatUploadedAt(value: string | null) {
@@ -19,7 +20,7 @@ function formatUploadedAt(value: string | null) {
   });
 }
 
-export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt = null }: ResumeUploaderProps) {
+export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt = null, showSteps = true }: ResumeUploaderProps) {
   const [resumeUrl, setResumeUrl] = useState<string | null>(initialResumeUrl);
   const [lastUploadedAt, setLastUploadedAt] = useState<string | null>(initialLastUploadedAt);
   const [isDragging, setIsDragging] = useState(false);
@@ -90,19 +91,21 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
   }
 
   return (
-    <div className="grid gap-3">
-      <div className="grid gap-2 md:grid-cols-4">
-        {[
-          { id: 1, label: "Upload" },
-          { id: 2, label: "Parsing" },
-          { id: 3, label: "Review" },
-          { id: 4, label: "Save" },
-        ].map((item) => (
-          <div key={item.id} className={`rounded-xl border px-3 py-2 text-sm ${step >= item.id ? "border-blue-500 bg-blue-50 text-blue-700" : "border-border text-muted"}`}>
-            {item.id}. {item.label}
-          </div>
-        ))}
-      </div>
+    <div className="grid gap-2" style={{marginTop: 16}}>
+      {showSteps ? (
+        <div className="grid gap-2 md:grid-cols-4">
+          {[
+            { id: 1, label: "Upload" },
+            { id: 2, label: "Parsing" },
+            { id: 3, label: "Review" },
+            { id: 4, label: "Save" },
+          ].map((item) => (
+            <div key={item.id} className={`rounded-xl border px-3 py-2 text-sm ${step >= item.id ? "border-blue-500 bg-blue-50 text-blue-700" : "border-border text-muted"}`}>
+              {item.id}. {item.label}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <input
         ref={fileInputRef}
         type="file"
@@ -119,7 +122,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
       <div
         role="button"
         tabIndex={0}
-        className={`card ${isDragging ? "dropzone-active" : "dropzone"} cursor-pointer`}
+        className={`card resume-dropzone ${isDragging ? "dropzone-active" : "dropzone"} cursor-pointer`}
         onClick={openFileDialog}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -140,8 +143,16 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
             uploadFile(file);
           }
         }}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          height: "100%",
+          border: "2px dashed #e0e0e0",
+        }}
       >
-        <h3 className="mt-0">Drag & drop your PDF resume</h3>
+        <h4 className="mt-0 muted">Drag & drop your PDF resume</h4>
         <p className="muted">Upload starts automatically as soon as a PDF is dropped.</p>
       </div>
 
@@ -161,18 +172,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
           Upload completed, but we could not extract readable text from this PDF. Please upload a text-based or OCR PDF for accurate matching.
         </p>
       ) : null}
-
-      <div className="actions-row">
-        <button className="btn btn-primary" type="button" onClick={openFileDialog}>
-          {resumeUrl ? "Replace Resume" : "Upload Resume"}
-        </button>
-        {resumeUrl ? (
-          <a className="btn btn-secondary" href={resumeUrl} target="_blank" rel="noreferrer">
-            Open Resume
-          </a>
-        ) : null}
-      </div>
-      <p className="muted m-0">
+      <p className="muted m-0 resume-uploaded-at">
         Last uploaded at: {formatUploadedAt(lastUploadedAt)}
       </p>
     </div>

@@ -4,6 +4,7 @@ export interface ATSConnectorContext {
   companyId: string;
   careerUrl: string;
   companyName?: string;
+  adapterKey?: string;
 }
 
 export interface ATSJobRecord {

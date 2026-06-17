@@ -8,6 +8,7 @@ const mockCompanies: CompanyRow[] = [
     ats_provider: "greenhouse",
     career_url: "https://stripe.com/jobs",
     is_active: true,
+    created_at: new Date("2026-01-01T00:00:00.000Z").toISOString(),
   },
   {
     id: "c2",
@@ -15,6 +16,7 @@ const mockCompanies: CompanyRow[] = [
     ats_provider: "lever",
     career_url: "https://www.databricks.com/company/careers/open-positions",
     is_active: true,
+    created_at: new Date("2026-01-02T00:00:00.000Z").toISOString(),
   },
 ];
 const mockUserCompanies = new Map<string, Set<string>>();
@@ -59,6 +61,20 @@ export async function getTrackedCompanies(userId: string): Promise<CompanyRow[]>
   return sortCompaniesByName(companies);
 }
 
+export async function getTrackedCompaniesCount(userId: string): Promise<number> {
+  const db = getDbClient();
+  if (!db) {
+    return (mockUserCompanies.get(userId) ?? new Set<string>()).size;
+  }
+
+  const { count, error } = await db
+    .from("user_companies")
+    .select("company_id", { count: "exact", head: true })
+    .eq("user_id", userId);
+  if (error) throw error;
+  return count ?? 0;
+}
+
 export async function followCompany(userId: string, companyId: string) {
   const db = getDbClient();
   if (!db) {
@@ -101,7 +117,7 @@ export async function createCompany(input: {
   isActive?: boolean;
 }) {
   const db = getDbClient();
-  const payload: Omit<CompanyRow, "id"> = {
+  const payload = {
     name: input.name.trim(),
     ats_provider: input.atsProvider.trim().toLowerCase(),
     provider_type: (input.providerType ?? input.atsProvider).trim().toLowerCase(),
@@ -110,6 +126,7 @@ export async function createCompany(input: {
     last_sync_at: null,
     career_url: input.careerUrl.trim(),
     is_active: input.isActive ?? true,
+    created_at: new Date().toISOString(),
   };
 
   if (!db) {
@@ -139,6 +156,35 @@ export async function listCompanies(limit = 25): Promise<CompanyRow[]> {
     .limit(limit);
   if (error) throw error;
   return (data ?? []) as CompanyRow[];
+}
+
+export async function listRecentlyAddedCompanies(limit = 3): Promise<CompanyRow[]> {
+  const db = getDbClient();
+  if (!db) {
+    return [...mockCompanies].slice(-limit).reverse();
+  }
+
+  const { data, error } = await db
+    .from("companies")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (!error) {
+    return (data ?? []) as CompanyRow[];
+  }
+
+  // Some deployments don't have companies.created_at yet.
+  if ((error as { code?: string }).code === "42703") {
+    const fallback = await db
+      .from("companies")
+      .select("*")
+      .order("id", { ascending: false })
+      .limit(limit);
+    if (fallback.error) throw fallback.error;
+    return (fallback.data ?? []) as CompanyRow[];
+  }
+
+  throw error;
 }
 
 export async function updateCompany(

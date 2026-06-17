@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCircle2, PlusCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, PlusCircle } from "lucide-react";
 import type { CompanyRow } from "@/types/db";
 
 type SubscriptionManagerProps = {
   initialTrackedCompanies: CompanyRow[];
   initialAllCompanies: CompanyRow[];
+  initialRecentCompanies: CompanyRow[];
 };
 
 type CompanySearchResponse = {
@@ -19,7 +20,11 @@ function sortCompaniesByName(companies: CompanyRow[]) {
   return [...companies].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
-export function SubscriptionManager({ initialTrackedCompanies, initialAllCompanies }: SubscriptionManagerProps) {
+export function SubscriptionManager({
+  initialTrackedCompanies,
+  initialAllCompanies,
+  initialRecentCompanies,
+}: SubscriptionManagerProps) {
   const [trackedCompanies, setTrackedCompanies] = useState<CompanyRow[]>(initialTrackedCompanies);
   const [allCompanies] = useState<CompanyRow[]>(initialAllCompanies);
   const [searchQuery, setSearchQuery] = useState("");
@@ -43,8 +48,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
     if (!query) return allCompanies;
     return allCompanies.filter((company) => company.name.toLowerCase().includes(query));
   }, [allCompanies, allSearchQuery]);
-  const popularCompanies = useMemo(() => filteredAllCompanies.slice(0, 8), [filteredAllCompanies]);
-  const recentCompanies = useMemo(() => [...filteredAllCompanies].slice(-8).reverse(), [filteredAllCompanies]);
+  const recentCompanies = useMemo(() => initialRecentCompanies.slice(0, 3), [initialRecentCompanies]);
 
   async function handleSearch() {
     setError(null);
@@ -124,10 +128,9 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
     }
   }
 
-  function renderCompanyCards(title: string, companies: CompanyRow[]) {
+  function renderCompanyCards(companies: CompanyRow[]) {
     return (
-      <section className="card mt-16">
-        <h3>{title}</h3>
+      <>
         {companies.length === 0 ? (
           <p className="muted">No companies found for this section.</p>
         ) : (
@@ -137,7 +140,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
               const isPending = pendingCompanyId === company.id;
               const isUnavailable = !company.is_active && !isTracked;
               return (
-                <article key={`${title}-${company.id}`} className="card company-card top-match-card">
+                <article key={company.id} className="card company-card top-match-card">
                   <p className="m-0 font-semibold">{company.name}</p>
                   <button
                     className={`btn ${isTracked ? "btn-secondary" : "btn-track-untracked"}`}
@@ -163,7 +166,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
             })}
           </div>
         )}
-      </section>
+      </>
     );
   }
 
@@ -252,56 +255,37 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
         ) : null}
       </section>
 
-      {renderCompanyCards("Your Companies", filteredTrackedCompanies)}
-      {renderCompanyCards("Most Popular", popularCompanies)}
-      {renderCompanyCards("Recently Added", recentCompanies)}
+      <details className="card mt-16 companies-accordion" open>
+        <summary className="companies-accordion-summary">
+          <h3>Your Companies</h3>
+          <ChevronDown size={16} className="companies-accordion-icon" />
+        </summary>
+        <div className="companies-accordion-content">{renderCompanyCards(filteredTrackedCompanies)}</div>
+      </details>
 
-      <section className="card mt-16">
-        <h3>All Companies</h3>
-        <input
-          className="input company-search-input"
-          placeholder="Search all companies"
-          value={allSearchQuery}
-          onChange={(event) => setAllSearchQuery(event.target.value)}
-        />
-        <div className="mt-16">
-          {filteredAllCompanies.length === 0 ? (
-            <p className="muted">No companies found for this section.</p>
-          ) : (
-            <div className="company-card-grid">
-              {filteredAllCompanies.map((company) => {
-                const isTracked = trackedIds.has(company.id);
-                const isPending = pendingCompanyId === company.id;
-                const isUnavailable = !company.is_active && !isTracked;
-                return (
-                  <article key={`browse-${company.id}`} className="card company-card top-match-card">
-                    <p className="m-0 font-semibold">{company.name}</p>
-                    <button
-                      className={`btn ${isTracked ? "btn-secondary" : "btn-track-untracked"}`}
-                      type="button"
-                      onClick={() => (isTracked ? unsubscribe(company.id) : subscribe(company))}
-                      disabled={isPending || isUnavailable}
-                    >
-                      {isPending ? <span className="spinner" aria-hidden /> : null}
-                      {!isPending && isTracked ? <CheckCircle2 size={15} aria-hidden /> : null}
-                      {!isPending && !isTracked && !isUnavailable ? <PlusCircle size={15} aria-hidden /> : null}
-                      {isPending
-                        ? pendingAction === "track"
-                          ? "Tracking..."
-                          : "Updating..."
-                        : isTracked
-                          ? "Tracked"
-                          : isUnavailable
-                            ? "Unavailable"
-                            : "Track"}
-                    </button>
-                  </article>
-                );
-              })}
-            </div>
-          )}
+      <details className="card mt-16 companies-accordion" open>
+        <summary className="companies-accordion-summary">
+          <h3>Recently Added</h3>
+          <ChevronDown size={16} className="companies-accordion-icon" />
+        </summary>
+        <div className="companies-accordion-content">{renderCompanyCards(recentCompanies)}</div>
+      </details>
+
+      <details className="card mt-16 companies-accordion">
+        <summary className="companies-accordion-summary">
+          <h3>All Companies</h3>
+          <ChevronDown size={16} className="companies-accordion-icon" />
+        </summary>
+        <div className="companies-accordion-content">
+          <input
+            className="input company-search-input"
+            placeholder="Search all companies"
+            value={allSearchQuery}
+            onChange={(event) => setAllSearchQuery(event.target.value)}
+          />
+          <div className="mt-16">{renderCompanyCards(filteredAllCompanies)}</div>
         </div>
-      </section>
+      </details>
     </>
   );
 }

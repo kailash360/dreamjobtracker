@@ -6,7 +6,7 @@ import { ChevronDown, PanelLeft, PanelLeftClose, UserCircle2 } from "lucide-reac
 import { signOut } from "@/actions/auth";
 import { Navigation } from "./navigation";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { AppearanceToggle } from "@/components/settings/appearance-toggle";
 
 type AppShellProps = {
   title: string;
@@ -36,7 +36,7 @@ export function AppFrame({ userName, userEmail, isAdmin, children }: AppFramePro
   return (
     <div className="app-shell bg-background text-foreground">
       <aside className={`sidebar ${collapsed ? "sidebar-collapsed" : ""}`}>
-        <div className="grid gap-4">
+        <div className="sidebar-inner">
           <div className="sidebar-header">
             <div className="logo">
               <span className="logo-text">DreamJobTracker</span>
@@ -51,21 +51,15 @@ export function AppFrame({ userName, userEmail, isAdmin, children }: AppFramePro
             </button>
           </div>
           <Navigation isAdmin={isAdmin} />
-        </div>
-      </aside>
-
-      <main className="main-content">
-        <header className="topbar">
-          <div className="topbar-spacer" />
-          <details className="profile-menu">
+          <details className="profile-menu sidebar-profile-menu">
             <summary className="profile-menu-trigger">
               <UserCircle2 size={18} />
               <span className="profile-name">{displayIdentity}</span>
               <ChevronDown size={16} />
             </summary>
-            <div className="profile-menu-content card">
+            <div className="profile-menu-content card sidebar-profile-menu-content">
               <p className="muted profile-menu-email">{userEmail ?? displayIdentity}</p>
-              <ThemeToggle className="sidebar-action-btn" />
+              <AppearanceToggle />
               <form action={signOut}>
                 <SubmitButton className="btn btn-secondary sidebar-action-btn" pendingLabel="Logging out...">
                   Logout
@@ -73,6 +67,12 @@ export function AppFrame({ userName, userEmail, isAdmin, children }: AppFramePro
               </form>
             </div>
           </details>
+        </div>
+      </aside>
+
+      <main className="main-content">
+        <header className="topbar">
+          <div className="topbar-spacer" />
         </header>
         <div className="section-stack">{children}</div>
       </main>

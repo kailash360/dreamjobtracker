@@ -11,7 +11,8 @@ export async function POST(request: Request) {
     companyId?: string;
     companyName?: string;
     careerUrl?: string;
-    provider?: "greenhouse" | "lever" | "ashby" | "workday";
+    provider?: "greenhouse" | "lever" | "ashby" | "workday" | "custom";
+    adapterKey?: string;
   };
 
   if (!payload.companyId || !payload.companyName || !payload.careerUrl || !payload.provider) {
@@ -20,12 +21,16 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  if (payload.provider === "custom" && !payload.adapterKey?.trim()) {
+    return Response.json({ success: false, error: "adapterKey is required when provider is custom" }, { status: 400 });
+  }
 
   const result = await syncCompanyJobs({
     companyId: payload.companyId,
     companyName: payload.companyName,
     careerUrl: payload.careerUrl,
     provider: payload.provider,
+    adapterKey: payload.adapterKey,
   });
   return Response.json({ success: true, result });
 }

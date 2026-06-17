@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Building2 } from "lucide-react";
+import { getMatchScoreMeta } from "@/lib/matching/match-score-meta";
 
 type MatchLike = {
   id: string;
@@ -67,13 +68,6 @@ function getBreakdown(match?: MatchLike | null) {
   ];
 }
 
-function getScoreMeta(score: number) {
-  if (score >= 90) return { tone: "badge-green", label: "Strong Match" };
-  if (score >= 75) return { tone: "badge-blue", label: "Great Match" };
-  if (score >= 60) return { tone: "badge-yellow", label: "Good Match" };
-  return { tone: "badge-gray", label: "Weak Match" };
-}
-
 export function TopMatchesGrid({ matches, companyNameById }: TopMatchesGridProps) {
   const [selected, setSelected] = useState<MatchLike | null>(null);
 
@@ -93,7 +87,7 @@ export function TopMatchesGrid({ matches, companyNameById }: TopMatchesGridProps
               const companyId = match.jobs?.company_id ?? null;
               const companyName = companyId ? (companyNameById[companyId] ?? "Tracked company") : "Tracked company";
               const score = Number(match.score ?? 0);
-              const { tone, label } = getScoreMeta(score);
+              const { tone, label } = getMatchScoreMeta(score);
               return (
                 <article
                   className="card top-match-card cursor-pointer"
@@ -173,8 +167,8 @@ export function TopMatchesGrid({ matches, companyNameById }: TopMatchesGridProps
               <article className="card">
                 <p className="muted" style={{ margin: 0 }}>Match Score</p>
                 <p style={{ margin: "4px 0 0" }}>
-                  <span className={`badge ${getScoreMeta(Number(toNumber(selected.match_score) ?? toNumber(selected.score) ?? 0)).tone}`}>
-                    {getScoreMeta(Number(toNumber(selected.match_score) ?? toNumber(selected.score) ?? 0)).label}{" "}
+                  <span className={`badge ${getMatchScoreMeta(Number(toNumber(selected.match_score) ?? toNumber(selected.score) ?? 0)).tone}`}>
+                    {getMatchScoreMeta(Number(toNumber(selected.match_score) ?? toNumber(selected.score) ?? 0)).label}{" "}
                     {Math.round(Number(toNumber(selected.match_score) ?? toNumber(selected.score) ?? 0))}%
                   </span>
                 </p>
