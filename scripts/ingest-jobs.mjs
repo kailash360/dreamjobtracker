@@ -1508,19 +1508,32 @@ function computeJazoest(lsd) {
 
 async function fetchMetaCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
-  const careerUrl = safeText(providerConfig.career_url, company.career_url) || "https://www.metacareers.com/jobsearch/?sort_by_new=true";
+  const configuredCareerUrl = safeText(providerConfig.career_url, company.career_url);
+  const defaultBootstrapUrl = "https://www.metacareers.com/jobsearch/?sort_by_new=true";
+  const bootstrapCandidates = dedupeNonEmpty([configuredCareerUrl, defaultBootstrapUrl]);
 
-  const bootstrapResponse = await fetch(careerUrl, {
-    headers: {
-      "user-agent": SHARED_USER_AGENT,
-      accept: "text/html,application/xhtml+xml",
-      "accept-language": "en-US,en;q=0.9",
-    },
-  });
-  if (!bootstrapResponse.ok) {
-    throw new Error(`Meta custom bootstrap request failed (${bootstrapResponse.status})`);
+  let bootstrapHtml = "";
+  let lastBootstrapStatus = 0;
+  for (const bootstrapUrl of bootstrapCandidates) {
+    try {
+      const bootstrapResponse = await fetch(bootstrapUrl, {
+        headers: {
+          "user-agent": SHARED_USER_AGENT,
+          accept: "text/html,application/xhtml+xml",
+          "accept-language": "en-US,en;q=0.9",
+        },
+      });
+      lastBootstrapStatus = bootstrapResponse.status;
+      if (!bootstrapResponse.ok) continue;
+      bootstrapHtml = await bootstrapResponse.text();
+      if (bootstrapHtml.trim()) break;
+    } catch {
+      // Try next bootstrap candidate.
+    }
   }
-  const bootstrapHtml = await bootstrapResponse.text();
+  if (!bootstrapHtml.trim()) {
+    throw new Error(`Meta custom bootstrap request failed (${lastBootstrapStatus || 0})`);
+  }
   const lsd = /"LSD",\[\],\{"token":"([^"]+)"/.exec(bootstrapHtml)?.[1] ?? "";
   if (!lsd) {
     throw new Error("Meta custom bootstrap missing lsd token");
@@ -1648,6 +1661,8 @@ async function fetchGenericCustomJobs(company) {
 
 function resolveCustomAdapter(company) {
   const adapterKey = getCustomAdapterKey(company);
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url).toLowerCase();
 
   if (adapterKey.includes("uber")) {
     return fetchUberCustomJobs;
@@ -1678,6 +1693,21 @@ function resolveCustomAdapter(company) {
   }
   if (adapterKey.includes("meta")) {
     return fetchMetaCustomJobs;
+  }
+  if (careerUrl.includes("metacareers.com")) {
+    return fetchMetaCustomJobs;
+  }
+  if (careerUrl.includes("careers.microsoft.com")) {
+    return fetchMicrosoftCustomJobs;
+  }
+  if (careerUrl.includes("google.com/about/careers")) {
+    return fetchGoogleCustomJobs;
+  }
+  if (careerUrl.includes("jobs.intuit.com")) {
+    return fetchIntuitCustomJobs;
+  }
+  if (careerUrl.includes("amazon.jobs")) {
+    return fetchAmazonCustomJobs;
   }
   return fetchGenericCustomJobs;
 }

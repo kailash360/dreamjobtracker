@@ -16,7 +16,7 @@ export default async function AdminPage() {
 
   const metrics = await getAdminMetrics();
   const flags = await listFeatureFlags();
-  const companies = await listCompanies(20);
+  const companies = await listCompanies(1000);
 
   return (
     <>

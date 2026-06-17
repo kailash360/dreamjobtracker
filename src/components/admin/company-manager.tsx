@@ -127,8 +127,8 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
                 <tr key={company.id}>
                   <td style={{ paddingLeft: 14 }}>{company.name}</td>
                   <td style={{ paddingLeft: 14 }}>{company.ats_provider}</td>
-                <td style={{ paddingLeft: 14 }}>{company.provider_type ?? company.ats_provider}</td>
-                <td style={{ paddingLeft: 14 }}>{company.sync_interval_minutes ?? 15}</td>
+                  <td style={{ paddingLeft: 14 }}>{company.provider_type ?? company.ats_provider}</td>
+                  <td style={{ paddingLeft: 14 }}>{company.sync_interval_minutes ?? 15}</td>
                   <td>
                     <a href={company.career_url} target="_blank" rel="noreferrer">
                       {company.career_url}

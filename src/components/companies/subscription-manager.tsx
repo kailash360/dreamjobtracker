@@ -129,7 +129,6 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
                 <tr>
                   <th>Name</th>
                   <th>Provider</th>
-                  <th>Career URL</th>
                   <th>Action</th>
                 </tr>
               </thead>
@@ -141,18 +140,18 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
                       <td>{company.name}</td>
                       <td>{company.ats_provider}</td>
                       <td>
-                        <a href={company.career_url} target="_blank" rel="noreferrer">
-                          {company.career_url}
-                        </a>
-                      </td>
-                      <td>
                         {isTracked ? (
-                          <button className="btn btn-secondary" type="button" disabled>
-                            Subscribed
+                          <button className="btn btn-secondary" type="button" onClick={() => unsubscribe(company.id)} disabled={isSaving}>
+                            Unsubscribe
                           </button>
                         ) : (
-                          <button className="btn btn-primary" type="button" onClick={() => subscribe(company)} disabled={isSaving}>
-                            Subscribe
+                          <button
+                            className="btn btn-primary"
+                            type="button"
+                            onClick={() => subscribe(company)}
+                            disabled={isSaving || !company.is_active}
+                          >
+                            {company.is_active ? "Subscribe" : "Unavailable"}
                           </button>
                         )}
                       </td>
@@ -195,7 +194,6 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
                   <tr>
                     <th>Name</th>
                     <th>Provider</th>
-                    <th>Status</th>
                     <th>Action</th>
                   </tr>
                 </thead>
@@ -205,15 +203,7 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
                       <td>{company.name}</td>
                       <td>{company.ats_provider}</td>
                       <td>
-                        <span className="badge badge-green">Subscribed</span>
-                      </td>
-                      <td>
-                        <button
-                          className="btn btn-secondary"
-                          type="button"
-                          onClick={() => unsubscribe(company.id)}
-                          disabled={isSaving}
-                        >
+                        <button className="btn btn-secondary" type="button" onClick={() => unsubscribe(company.id)} disabled={isSaving}>
                           Unsubscribe
                         </button>
                       </td>
@@ -241,31 +231,22 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
             onChange={(event) => setAllSearchQuery(event.target.value)}
             style={{ marginTop: 10, marginBottom: 10 }}
           />
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Provider</th>
-                  <th>Status</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allCompanies.length === 0 ? (
+          {allCompanies.length === 0 ? (
+            <p className="muted">No companies available in database.</p>
+          ) : filteredAllCompanies.length === 0 ? (
+            <p className="muted">No companies match your search.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
                   <tr>
-                    <td colSpan={4} className="muted">
-                      No companies available in database.
-                    </td>
+                    <th>Name</th>
+                    <th>Provider</th>
+                    <th>Action</th>
                   </tr>
-                ) : filteredAllCompanies.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="muted">
-                      No companies match your search.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredAllCompanies.map((company) => {
+                </thead>
+                <tbody>
+                  {filteredAllCompanies.map((company) => {
                     const isTracked = trackedIds.has(company.id);
                     const isActive = company.is_active;
                     return (
@@ -273,18 +254,8 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
                         <td>{company.name}</td>
                         <td>{company.ats_provider}</td>
                         <td>
-                          <span className={`badge ${isActive ? "badge-green" : "badge-red"}`}>
-                            {isActive ? "Active" : "Inactive"}
-                          </span>
-                        </td>
-                        <td>
                           {isTracked ? (
-                            <button
-                              className="btn btn-secondary"
-                              type="button"
-                              onClick={() => unsubscribe(company.id)}
-                              disabled={isSaving}
-                            >
+                            <button className="btn btn-secondary" type="button" onClick={() => unsubscribe(company.id)} disabled={isSaving}>
                               Unsubscribe
                             </button>
                           ) : (
@@ -300,11 +271,11 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
                         </td>
                       </tr>
                     );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </details>
       </section>
     </>
