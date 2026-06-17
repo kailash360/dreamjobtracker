@@ -89,6 +89,37 @@ function dedupeNonEmpty(values: string[]) {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
+function normalizeRoleText(input: string) {
+  return input.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function inferRoleDomains(input: string) {
+  const text = normalizeRoleText(input);
+  if (!text) return new Set<string>();
+  const domains = new Set<string>();
+  if (/\b(engineer|engineering|developer|software|sde|swe|backend|frontend|full stack|platform|devops|site reliability|sre)\b/.test(text)) domains.add("technical");
+  if (/\b(data scientist|data science|machine learning|ml engineer|ai engineer|analytics|analyst|bi|business intelligence)\b/.test(text)) domains.add("data");
+  if (/\b(product manager|product management|program manager|project manager|scrum)\b/.test(text)) domains.add("product");
+  if (/\b(designer|design|ux|ui|research)\b/.test(text)) domains.add("design");
+  if (/\b(finance|financial|accounting|treasury|audit|tax|banking|investment|operations|business|sales|marketing|compliance|legal|hr|human resources)\b/.test(text)) domains.add("business");
+  return domains;
+}
+
+function computeRoleBaselineScore(roleSignals: string[], jobRoleSignal: string) {
+  const jobDomains = inferRoleDomains(jobRoleSignal);
+  const candidateDomains = new Set<string>();
+  for (const role of roleSignals) {
+    for (const domain of inferRoleDomains(role)) {
+      candidateDomains.add(domain);
+    }
+  }
+  if (jobDomains.size === 0 || candidateDomains.size === 0) return 14;
+  for (const domain of candidateDomains) {
+    if (jobDomains.has(domain)) return 20;
+  }
+  return 6;
+}
+
 function hasLocationOverlap(candidateLocations: string[], jobLocations: string[]) {
   const normalizedCandidates = dedupeNonEmpty(candidateLocations.map(normalizeLocationToken));
   const normalizedJobs = dedupeNonEmpty(jobLocations.map(normalizeLocationToken));
@@ -205,8 +236,15 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
     const matchedSkills = countOverlap(candidateSkills, requiredSkills);
     const skillScore = computeSkillScore(matchedSkills, requiredSkills.length);
 
-    // Role naming varies significantly across companies; keep role contribution neutral.
-    const roleScore = 20;
+    const preferredRoles = [...(profileRow?.preferred_roles ?? []), ...(candidateProfile.preferred_roles ?? [])];
+    const roleSignals = dedupeNonEmpty([
+      ...preferredRoles,
+      candidateProfile.current_role ?? "",
+      profileRow?.current_role ?? "",
+      resume.current_role ?? "",
+    ]);
+    const jobRoleSignal = normalizedJob.role ?? normalizedJob.title ?? jobRow.title ?? "";
+    const roleScore = computeRoleBaselineScore(roleSignals, jobRoleSignal);
 
     const requiredExperience = normalizedJob.experience_required ?? 0;
     const userExperience =

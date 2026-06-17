@@ -16,6 +16,32 @@ function computeSkillMatchPercent(matchedSkills: number, requiredSkillsCount: nu
   return Math.max(20, Math.round(coverage * 60));
 }
 
+function normalizeRoleText(input: string) {
+  return input.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function inferRoleDomains(input: string) {
+  const text = normalizeRoleText(input);
+  if (!text) return new Set<string>();
+  const domains = new Set<string>();
+  if (/\b(engineer|engineering|developer|software|sde|swe|backend|frontend|full stack|platform|devops|site reliability|sre)\b/.test(text)) domains.add("technical");
+  if (/\b(data scientist|data science|machine learning|ml engineer|ai engineer|analytics|analyst|bi|business intelligence)\b/.test(text)) domains.add("data");
+  if (/\b(product manager|product management|program manager|project manager|scrum)\b/.test(text)) domains.add("product");
+  if (/\b(designer|design|ux|ui|research)\b/.test(text)) domains.add("design");
+  if (/\b(finance|financial|accounting|treasury|audit|tax|banking|investment|operations|business|sales|marketing|compliance|legal|hr|human resources)\b/.test(text)) domains.add("business");
+  return domains;
+}
+
+function computeRoleBaselinePercent(candidateRole: string, jobRole: string) {
+  const candidateDomains = inferRoleDomains(candidateRole);
+  const jobDomains = inferRoleDomains(jobRole);
+  if (candidateDomains.size === 0 || jobDomains.size === 0) return 70;
+  for (const domain of candidateDomains) {
+    if (jobDomains.has(domain)) return 100;
+  }
+  return 30;
+}
+
 function computeExperienceMatchPercent(requiredExperience: number, userExperience: number) {
   if (requiredExperience <= 0) return 60;
   if (requiredExperience <= 3) {
@@ -36,8 +62,7 @@ export function calculateMatch(
   job: NormalizedJobJson,
   embeddingSimilarity: number,
 ) {
-  // Role naming varies by company; neutralize role factor for everyone.
-  const roleMatch = 100;
+  const roleMatch = computeRoleBaselinePercent(resume.current_role ?? "", job.role ?? job.title ?? "");
   const requiredSkills = job.required_skills ?? [];
   const skillOverlap = overlapCount(resume.skills, requiredSkills);
   const skillMatch = computeSkillMatchPercent(skillOverlap, requiredSkills.length);
