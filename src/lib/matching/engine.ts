@@ -6,21 +6,42 @@ function overlapCount(a: string[], b: string[]): number {
   return b.filter((item) => left.has(item.toLowerCase())).length;
 }
 
+function computeSkillMatchPercent(matchedSkills: number, requiredSkillsCount: number) {
+  if (requiredSkillsCount <= 0) return 50;
+  const coverage = matchedSkills / requiredSkillsCount;
+  if (coverage >= 0.9) return 100;
+  if (coverage >= 0.7) return 90;
+  if (coverage >= 0.5) return 75;
+  if (coverage >= 0.3) return 60;
+  return Math.max(20, Math.round(coverage * 60));
+}
+
+function computeExperienceMatchPercent(requiredExperience: number, userExperience: number) {
+  if (requiredExperience <= 0) return 60;
+  if (requiredExperience <= 3) {
+    if (userExperience >= 3) return 100;
+    if (userExperience >= 2) return 73;
+    return 0;
+  }
+  const gap = requiredExperience - userExperience;
+  if (gap <= 0) return 100;
+  if (gap === 1) return 99; // score-1
+  if (gap === 2) return 73; // upper average
+  if (gap === 3) return 53; // low average
+  return 33;
+}
+
 export function calculateMatch(
   resume: ResumeJson,
   job: NormalizedJobJson,
   embeddingSimilarity: number,
 ) {
-  const roleMatch = resume.current_role && job.role
-    ? (resume.current_role.toLowerCase().includes(job.role.toLowerCase()) ? 100 : 40)
-    : 50;
+  // Role naming varies by company; neutralize role factor for everyone.
+  const roleMatch = 100;
   const requiredSkills = job.required_skills ?? [];
   const skillOverlap = overlapCount(resume.skills, requiredSkills);
-  const skillMatch = requiredSkills.length > 0 ? Math.min(100, Math.round((skillOverlap / requiredSkills.length) * 100)) : 50;
-  const experienceMatch =
-    resume.years_of_experience >= job.experience_required
-      ? 100
-      : Math.max(30, Math.round((resume.years_of_experience / Math.max(1, job.experience_required)) * 100));
+  const skillMatch = computeSkillMatchPercent(skillOverlap, requiredSkills.length);
+  const experienceMatch = computeExperienceMatchPercent(job.experience_required, resume.years_of_experience);
   const locationMatch = overlapCount(resume.locations, job.locations) > 0 ? 100 : 40;
   const embedding = Math.max(0, Math.min(100, embeddingSimilarity));
 

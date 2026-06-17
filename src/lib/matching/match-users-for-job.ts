@@ -5,6 +5,7 @@ import { upsertMatch } from "@/lib/db/repositories/job-repo";
 import { candidateProfileSchema, normalizedJobSchema, resumeSchema } from "@/lib/ai/schemas";
 import { writeSystemLog } from "@/lib/db/repositories/ai-repo";
 import { tasks } from "@trigger.dev/sdk";
+import { FASTEMBED_DIMENSION } from "@/lib/embeddings/EmbeddingService";
 
 type MatchingResult = {
   processedUsers: number;
@@ -13,14 +14,19 @@ type MatchingResult = {
 };
 
 function parseEmbedding(value: unknown): number[] {
+  const normalizeLength = (vector: number[]) => {
+    if (vector.length === 0) return vector;
+    if (vector.length > FASTEMBED_DIMENSION) return vector.slice(0, FASTEMBED_DIMENSION);
+    return vector;
+  };
   if (Array.isArray(value)) {
-    return value.filter((entry): entry is number => typeof entry === "number");
+    return normalizeLength(value.filter((entry): entry is number => typeof entry === "number"));
   }
   if (typeof value === "string") {
     try {
       const parsed = JSON.parse(value);
       if (Array.isArray(parsed)) {
-        return parsed.filter((entry): entry is number => typeof entry === "number");
+        return normalizeLength(parsed.filter((entry): entry is number => typeof entry === "number"));
       }
     } catch {
       return [];
@@ -30,7 +36,7 @@ function parseEmbedding(value: unknown): number[] {
 }
 
 function hasEnoughSemanticSignal(sourceText: string | null | undefined, vector: number[]) {
-  if (!sourceText) return false;
+  if (!sourceText) return vector.length > 0;
   const normalized = sourceText.replace(/\s+/g, " ").trim();
   if (normalized.length < 80) return false;
   if (normalized.split(" ").length < 12) return false;
@@ -105,58 +111,29 @@ function hasLocationOverlap(candidateLocations: string[], jobLocations: string[]
   return false;
 }
 
-function normalizeTextToken(input: string) {
-  return input
-    .toLowerCase()
-    .replace(/\b(mts|sde|swe)\s*[- ]?(\d+)\b/g, "software engineer $2")
-    .replace(/\b(mts|sde|swe)\b/g, "software engineer")
-    .replace(/\bsoftware development engineer\b/g, "software engineer")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+function computeSkillScore(matchedSkills: number, requiredSkillsCount: number) {
+  if (requiredSkillsCount <= 0) return 0;
+  const coverage = matchedSkills / requiredSkillsCount;
+  if (coverage >= 0.9) return 30;
+  if (coverage >= 0.7) return 27;
+  if (coverage >= 0.5) return 22;
+  if (coverage >= 0.3) return 16;
+  return Math.max(0, Math.round(coverage * 15));
 }
 
-function toTokenSet(input: string) {
-  return new Set(
-    normalizeTextToken(input)
-      .split(" ")
-      .map((token) => token.trim())
-      .filter((token) => token.length >= 2),
-  );
-}
-
-function chooseJobRoleSignal(jobRole: string, normalizedTitle: string, jobTitle: string) {
-  const candidates = [jobRole, normalizedTitle, jobTitle].map((item) => item.trim()).filter(Boolean);
-  for (const candidate of candidates) {
-    if (candidate.length <= 120) return candidate;
+function computeExperienceScore(requiredExperience: number, userExperience: number) {
+  if (requiredExperience <= 0) return 9;
+  if (requiredExperience <= 3) {
+    if (userExperience >= 3) return 15; // max
+    if (userExperience >= 2) return 11; // upper average
+    return 0;
   }
-  return candidates[0] ?? "";
-}
-
-function computeRoleScore(roleSignal: string[], jobRoleSignal: string) {
-  if (!jobRoleSignal) return 0;
-  const normalizedJobRole = normalizeTextToken(jobRoleSignal);
-  for (const role of roleSignal) {
-    const normalizedCandidateRole = normalizeTextToken(role);
-    if (!normalizedCandidateRole) continue;
-    if (normalizedCandidateRole === normalizedJobRole) return 20;
-    if (
-      normalizedCandidateRole.includes(normalizedJobRole) ||
-      normalizedJobRole.includes(normalizedCandidateRole)
-    ) {
-      return 15;
-    }
-    const candidateTokens = toTokenSet(normalizedCandidateRole);
-    const jobTokens = toTokenSet(normalizedJobRole);
-    if (candidateTokens.size === 0 || jobTokens.size === 0) continue;
-    let overlap = 0;
-    for (const token of candidateTokens) {
-      if (jobTokens.has(token)) overlap += 1;
-    }
-    const overlapRatio = overlap / Math.max(1, Math.min(candidateTokens.size, jobTokens.size));
-    if (overlapRatio >= 0.6) return 12;
-  }
-  return 0;
+  const gap = requiredExperience - userExperience;
+  if (gap <= 0) return 15;
+  if (gap === 1) return 14; // score-1
+  if (gap === 2) return 11; // upper average
+  if (gap === 3) return 8; // low average
+  return 5;
 }
 
 export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
@@ -226,30 +203,15 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
       ...(candidateProfile.technologies ?? []),
     ]);
     const matchedSkills = countOverlap(candidateSkills, requiredSkills);
-    const skillScore =
-      requiredSkills.length === 0
-        ? 0
-        : Math.round((matchedSkills / requiredSkills.length) * 30);
+    const skillScore = computeSkillScore(matchedSkills, requiredSkills.length);
 
-    const preferredRoles = [...(profileRow?.preferred_roles ?? []), ...(candidateProfile.preferred_roles ?? [])];
-    const roleSignal = dedupeNonEmpty([
-      ...preferredRoles,
-      candidateProfile.current_role ?? "",
-      profileRow?.current_role ?? "",
-      resume.current_role ?? "",
-    ]);
-    const jobRoleSignal = chooseJobRoleSignal(normalizedJob.role ?? "", normalizedJob.title ?? "", jobRow.title ?? "");
-    const roleScore = computeRoleScore(roleSignal, jobRoleSignal);
+    // Role naming varies significantly across companies; keep role contribution neutral.
+    const roleScore = 20;
 
     const requiredExperience = normalizedJob.experience_required ?? 0;
     const userExperience =
       candidateProfile.years_of_experience ?? profileRow?.years_of_experience ?? resume.years_of_experience ?? 0;
-    const experienceScore =
-      requiredExperience <= 0
-        ? 0
-        : userExperience + 1 >= requiredExperience
-          ? 15
-          : Math.max(0, Math.round((userExperience / requiredExperience) * 15));
+    const experienceScore = computeExperienceScore(requiredExperience, userExperience);
 
     const jobLocations = dedupeNonEmpty([
       ...(normalizedJob.locations ?? []),
@@ -271,7 +233,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
 
     const explanation = [
       `Skill match: ${matchedSkills}/${requiredSkills.length || 0}`,
-      `Role score: ${roleScore}/20`,
+      `Role baseline: ${roleScore}/20`,
       `Experience score: ${experienceScore}/15`,
       `Location score: ${locationScore}/10`,
       `Semantic score: ${semanticScore}/25`,

@@ -14,25 +14,25 @@ export default async function MatchingAdminPage() {
   return (
     <>
       <PageHeader title="Matching Metrics" subtitle="Monitor matching throughput, quality, and notification outcomes." />
-      <section className="grid grid-4">
-        <article className="card">
+      <section className="admin-stats-grid">
+        <article className="card admin-card admin-metric-card">
           <p className="muted">Total Matches</p>
           <h3>{metrics.totalMatches}</h3>
         </article>
-        <article className="card">
+        <article className="card admin-card admin-metric-card">
           <p className="muted">Average Match Score</p>
           <h3>{metrics.averageMatchScore}</h3>
         </article>
-        <article className="card">
+        <article className="card admin-card admin-metric-card">
           <p className="muted">Matches Today</p>
           <h3>{metrics.matchesToday}</h3>
         </article>
-        <article className="card">
+        <article className="card admin-card admin-metric-card">
           <p className="muted">Notifications Sent</p>
           <h3>{metrics.notificationsSent}</h3>
         </article>
       </section>
-      <section className="card mt-16">
+      <section className="card mt-16 admin-section-card">
         <p className="muted">Failed Matches</p>
         <h3>{metrics.failedMatches}</h3>
       </section>

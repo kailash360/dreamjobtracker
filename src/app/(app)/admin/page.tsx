@@ -21,43 +21,43 @@ export default async function AdminPage() {
   return (
     <>
       <PageHeader title="Admin Dashboard" subtitle="Operational control center for users, companies, connectors, and plans." />
-      <section className="grid grid-4">
-        <article className="card">
+      <section className="admin-stats-grid">
+        <article className="card admin-card admin-metric-card">
           <p className="muted">Users</p>
           <h3>{metrics.users}</h3>
         </article>
-        <article className="card">
+        <article className="card admin-card admin-metric-card">
           <p className="muted">Jobs</p>
           <h3>{metrics.jobs}</h3>
         </article>
-        <article className="card">
+        <article className="card admin-card admin-metric-card">
           <p className="muted">Notifications</p>
           <h3>{metrics.notifications}</h3>
         </article>
-        <article className="card">
+        <article className="card admin-card admin-metric-card">
           <p className="muted">Companies</p>
           <h3>{metrics.companies}</h3>
         </article>
       </section>
 
-      <section className="card mt-16">
+      <section className="card mt-16 admin-section-card">
         <h3>Connector Health</h3>
-        <div className="grid grid-3">
-          <article className="card">
+        <div className="admin-inner-grid">
+          <article className="card admin-card admin-health-card">
             <h3>Greenhouse</h3>
             <p>
               <span className="badge badge-green">Healthy</span>
             </p>
             <p className="muted">Last Sync: 15m ago</p>
           </article>
-          <article className="card">
+          <article className="card admin-card admin-health-card">
             <h3>Lever</h3>
             <p>
               <span className="badge badge-green">Healthy</span>
             </p>
             <p className="muted">Last Sync: 11m ago</p>
           </article>
-          <article className="card">
+          <article className="card admin-card admin-health-card">
             <h3>Ashby</h3>
             <p>
               <span className="badge badge-red">Failed</span>
@@ -67,30 +67,30 @@ export default async function AdminPage() {
         </div>
       </section>
 
-      <section className="card mt-16">
+      <section className="card mt-16 admin-section-card">
         <h3>AI Processing</h3>
-        <div className="grid grid-3">
-          <article className="card">
+        <div className="admin-inner-grid">
+          <article className="card admin-card admin-metric-card">
             <p className="muted">Parsed Resumes</p>
             <h3>{metrics.aiProcessing.parsedResumes}</h3>
           </article>
-          <article className="card">
+          <article className="card admin-card admin-metric-card">
             <p className="muted">Parsed Jobs</p>
             <h3>{metrics.aiProcessing.parsedJobs}</h3>
           </article>
-          <article className="card">
+          <article className="card admin-card admin-metric-card">
             <p className="muted">Resume Embeddings</p>
             <h3>{metrics.aiProcessing.resumeEmbeddings}</h3>
           </article>
-          <article className="card">
+          <article className="card admin-card admin-metric-card">
             <p className="muted">Job Embeddings</p>
             <h3>{metrics.aiProcessing.jobEmbeddings}</h3>
           </article>
-          <article className="card">
+          <article className="card admin-card admin-metric-card">
             <p className="muted">Failed Parses</p>
             <h3>{metrics.aiProcessing.failedParses}</h3>
           </article>
-          <article className="card">
+          <article className="card admin-card admin-metric-card">
             <p className="muted">Failed Embeddings</p>
             <h3>{metrics.aiProcessing.failedEmbeddings}</h3>
           </article>

@@ -59,6 +59,16 @@ function safeText(value, fallback = "") {
   return typeof value === "string" ? value.trim() : fallback;
 }
 
+function dedupeNonEmpty(values) {
+  const unique = new Set();
+  for (const value of values ?? []) {
+    const text = safeText(value, "");
+    if (!text) continue;
+    unique.add(text);
+  }
+  return [...unique];
+}
+
 function getProviderType(company) {
   const fromProviderType = safeText(company.provider_type, "").toLowerCase();
   if (SUPPORTED_PROVIDERS.has(fromProviderType)) {
@@ -148,6 +158,12 @@ function isMetaCustomCompany(company) {
   return adapterKey.includes("meta");
 }
 
+function isJpmorganChaseCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("jpmorganchase") || adapterKey.includes("jpmc") || adapterKey.includes("chase");
+}
+
 function getCustomNewJobWindowMs() {
   return CUSTOM_NEW_JOB_WINDOW_MS;
 }
@@ -223,7 +239,25 @@ async function runJobAiPipelineInBatches(queue, batchSize) {
 }
 
 function toIsoOrNull(value) {
-  if (!value) return null;
+  if (value == null || value === "") return null;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    // APIs like Microsoft/Morgan Stanley return unix seconds for postedTs/creationTs.
+    const millis = value < 1_000_000_000_000 ? value * 1000 : value;
+    const date = new Date(millis);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^\d+$/.test(trimmed)) {
+      const asNumber = Number(trimmed);
+      if (Number.isFinite(asNumber)) {
+        const millis = asNumber < 1_000_000_000_000 ? asNumber * 1000 : asNumber;
+        const date = new Date(millis);
+        return Number.isNaN(date.getTime()) ? null : date.toISOString();
+      }
+    }
+  }
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
@@ -1197,7 +1231,8 @@ async function fetchAmazonCustomJobs(company) {
         location,
         description: safeText(job?.description, "") || safeText(job?.description_short, ""),
         applyUrl,
-        postedAt: toIsoOrNull(job?.posted_date) ?? toIsoOrNull(job?.updated_time),
+        // Prefer precise timestamp for recency filtering; posted_date is often date-only.
+        postedAt: toIsoOrNull(job?.updated_time) ?? toIsoOrNull(job?.posted_date),
         rawJson: {
           id: job?.id ?? null,
           id_icims: job?.id_icims ?? null,
@@ -1207,6 +1242,251 @@ async function fetchAmazonCustomJobs(company) {
       };
     })
     .filter(Boolean);
+}
+
+async function fetchIBMCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const pageSize = Math.max(1, Number(providerConfig.page_size ?? 30));
+  const endpoints = dedupeNonEmpty([
+    safeText(providerConfig.search_endpoint, ""),
+    "https://www.ibm.com/search/api/v2",
+    "https://www-api.ibm.com/search/api/v2",
+  ]);
+  const payloadVariants = [
+    {
+      appId: "careers",
+      scopes: ["careers2"],
+      query: { bool: { must: [] } },
+      aggs: {
+        field_keyword_172: {
+          filter: { match_all: {} },
+          aggs: {
+            field_keyword_17: { terms: { field: "field_keyword_17", size: 6 } },
+            field_keyword_17_count: { cardinality: { field: "field_keyword_17" } },
+          },
+        },
+        field_keyword_083: {
+          filter: { match_all: {} },
+          aggs: {
+            field_keyword_08: { terms: { field: "field_keyword_08", size: 6 } },
+            field_keyword_08_count: { cardinality: { field: "field_keyword_08" } },
+          },
+        },
+        field_keyword_184: {
+          filter: { match_all: {} },
+          aggs: {
+            field_keyword_18: { terms: { field: "field_keyword_18", size: 6 } },
+            field_keyword_18_count: { cardinality: { field: "field_keyword_18" } },
+          },
+        },
+        field_keyword_055: {
+          filter: { match_all: {} },
+          aggs: {
+            field_keyword_05: { terms: { field: "field_keyword_05", size: 1000 } },
+            field_keyword_05_count: { cardinality: { field: "field_keyword_05" } },
+          },
+        },
+      },
+      size: pageSize,
+      sort: [{ dcdate: "desc" }, { _score: "desc" }],
+      lang: "zz",
+      localeSelector: {},
+      sm: { query: "", lang: "zz" },
+      _source: [
+        "_id",
+        "title",
+        "url",
+        "description",
+        "language",
+        "entitled",
+        "field_keyword_17",
+        "field_keyword_08",
+        "field_keyword_18",
+        "field_keyword_19",
+      ],
+    },
+    {
+      appId: "careers2",
+      scopes: ["careers", "careers2"],
+      query: { bool: { must: [] } },
+      size: pageSize,
+      sort: [{ dcdate: "desc" }, { _score: "desc" }],
+      lang: "en",
+      localeSelector: {},
+      sm: { query: "", lang: "en" },
+      _source: [
+        "_id",
+        "title",
+        "url",
+        "description",
+        "field_keyword_17",
+        "field_keyword_08",
+        "field_keyword_18",
+        "field_keyword_19",
+        "dcdate",
+      ],
+    },
+  ];
+
+  let records = [];
+  let lastStatus = 0;
+
+  for (const endpoint of endpoints) {
+    for (const payload of payloadVariants) {
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "user-agent": SHARED_USER_AGENT,
+            accept: "application/json, text/plain, */*",
+            "content-type": "application/json",
+            origin: "https://www.ibm.com",
+            referer: "https://www.ibm.com/",
+          },
+          body: JSON.stringify(payload),
+        });
+        lastStatus = response.status;
+        if (!response.ok) continue;
+        const data = await response.json();
+        const candidate = Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data?.data?.results)
+            ? data.data.results
+            : Array.isArray(data?.hits?.hits)
+              ? data.hits.hits.map((item) => (item?._source && typeof item._source === "object" ? { ...item._source, _id: item._id } : item))
+              : [];
+        if (candidate.length > 0) {
+          records = candidate;
+          break;
+        }
+      } catch {
+        // try next endpoint/payload variant
+      }
+    }
+    if (records.length > 0) break;
+  }
+
+  const mappedJobs = records
+    .map((record) => {
+      const rawUrl = safeText(record?.url, "");
+      const jobIdFromUrl = rawUrl.match(/[?&]jobId=([^&]+)/i)?.[1] ?? "";
+      const externalJobId = jobIdFromUrl || safeText(record?._id, "") || rawUrl;
+      if (!externalJobId) return null;
+      const applyUrl = absoluteUrlOrFallback(rawUrl, "https://careers.ibm.com");
+      const detailUrl = jobIdFromUrl
+        ? `https://careers.ibm.com/en_US/careers/JobDetail?jobId=${encodeURIComponent(jobIdFromUrl)}`
+        : applyUrl;
+      return {
+        externalJobId,
+        title: safeText(record?.title, "Untitled role"),
+        location: safeText(record?.field_keyword_19, null),
+        description: safeText(record?.description, ""),
+        applyUrl: detailUrl || applyUrl || careerUrl,
+        postedAt: toIsoOrNull(record?.dcdate),
+        rawJson: {
+          parser: "ibm-search-api",
+          _id: record?._id ?? null,
+          field_keyword_08: record?.field_keyword_08 ?? null,
+          field_keyword_18: record?.field_keyword_18 ?? null,
+          field_keyword_17: record?.field_keyword_17 ?? null,
+          field_keyword_19: record?.field_keyword_19 ?? null,
+        },
+      };
+    })
+    .filter(Boolean);
+
+  if (mappedJobs.length > 0) {
+    const enriched = await Promise.all(
+      mappedJobs.map(async (job) => {
+        try {
+          const response = await fetch(job.applyUrl, {
+            headers: {
+              "user-agent": SHARED_USER_AGENT,
+              accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+              "accept-language": "en-US,en;q=0.9",
+              referer: "https://careers.ibm.com/en_US/careers/OpenJobs",
+            },
+          });
+          if (!response.ok) return job;
+          const detailHtml = await response.text();
+          const parsed = parseHtmlJobDescription(detailHtml);
+          if (!parsed || !parsed.trim()) return job;
+          return {
+            ...job,
+            description: parsed,
+            rawJson: {
+              ...(job.rawJson ?? {}),
+              detail_fetch: "ibm-job-detail-html",
+            },
+          };
+        } catch {
+          return job;
+        }
+      }),
+    );
+    return enriched;
+  }
+
+  const htmlFallbackCandidates = dedupeNonEmpty([careerUrl, "https://www.ibm.com/careers/search"]);
+
+  // IBM also serves jobs via a form-post HTML endpoint.
+  const openJobsUrl = safeText(providerConfig.open_jobs_url, "https://careers.ibm.com/en_US/careers/OpenJobs");
+  const openJobsBody = new URLSearchParams({
+    jobSort: safeText(providerConfig.job_sort, "postedDate"),
+    jobSortDirection: safeText(providerConfig.job_sort_direction, "DESC"),
+    listFilterMode: safeText(providerConfig.list_filter_mode, "true"),
+    search: safeText(providerConfig.search, ""),
+    timeZone: safeText(providerConfig.time_zone, "Asia/Kolkata"),
+  });
+  try {
+    const response = await fetch(openJobsUrl, {
+      method: "POST",
+      headers: {
+        "user-agent": SHARED_USER_AGENT,
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "content-type": "application/x-www-form-urlencoded",
+        origin: "https://careers.ibm.com",
+        referer: "https://careers.ibm.com/en_US/careers/OpenJobs",
+      },
+      body: openJobsBody.toString(),
+    });
+    if (response.ok) {
+      const html = await response.text();
+      const openJobsDom = extractJobsFromCareerDom(html, "https://careers.ibm.com", "ibm-openjobs-dom");
+      if (openJobsDom.length > 0) return openJobsDom;
+    } else {
+      lastStatus = response.status;
+    }
+  } catch {
+    // continue to next fallback strategy
+  }
+
+  for (const fallbackUrl of htmlFallbackCandidates) {
+    try {
+      const response = await fetch(fallbackUrl, {
+        headers: {
+          "user-agent": SHARED_USER_AGENT,
+          accept: "text/html,application/xhtml+xml,application/json",
+          "accept-language": "en-US,en;q=0.9",
+        },
+      });
+      if (!response.ok) {
+        lastStatus = response.status;
+        continue;
+      }
+      const html = await response.text();
+      const domJobs = extractJobsFromCareerDom(html, fallbackUrl, "ibm-dom-fallback");
+      if (domJobs.length > 0) return domJobs;
+    } catch {
+      // continue to next fallback url
+    }
+  }
+
+  if (lastStatus > 0) {
+    throw new Error(`IBM custom request failed (${lastStatus})`);
+  }
+  return [];
 }
 
 async function fetchMicrosoftCustomJobs(company) {
@@ -1235,7 +1515,7 @@ async function fetchMicrosoftCustomJobs(company) {
     const payload = await response.json();
     const positions = Array.isArray(payload?.data?.positions) ? payload.data.positions : [];
     for (const job of positions) {
-      const externalJobId = safeText(job?.id, "") || safeText(job?.displayJobId, "") || safeText(job?.atsJobId, "");
+      const externalJobId = toJpmcText(job?.id) || safeText(job?.displayJobId, "") || safeText(job?.atsJobId, "");
       if (!externalJobId) continue;
       const locationList = Array.isArray(job?.locations) ? job.locations : [];
       const location = locationList.length > 0 ? safeText(locationList[0], null) : null;
@@ -1308,6 +1588,115 @@ async function fetchMicrosoftCustomJobs(company) {
               Array.isArray(detail.efcustomTextEmploymentType) && detail.efcustomTextEmploymentType.length > 0
                 ? safeText(detail.efcustomTextEmploymentType[0], "")
                 : null,
+          },
+        };
+      } catch {
+        return job;
+      }
+    }),
+  );
+
+  return detailEnriched;
+}
+
+async function fetchMorganStanleyCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const baseSearchUrl = safeText(
+    providerConfig.search_url,
+    "https://morganstanley.eightfold.ai/api/pcsx/search?domain=morganstanley.com&query=&location=&start=0&sort_by=timestamp&",
+  );
+  const parsedSearchUrl = new URL(baseSearchUrl);
+  const domain = safeText(parsedSearchUrl.searchParams.get("domain"), "morganstanley.com");
+  const hl = safeText(parsedSearchUrl.searchParams.get("hl"), "en");
+  const pageStarts = [0, 10];
+  const mergedJobs = [];
+
+  for (const start of pageStarts) {
+    const pageUrl = new URL(parsedSearchUrl.toString());
+    pageUrl.searchParams.set("start", String(start));
+    const response = await fetch(pageUrl.toString(), {
+      headers: {
+        "user-agent": SHARED_USER_AGENT,
+        accept: "application/json",
+        "accept-language": "en-US,en;q=0.9",
+        referer: "https://morganstanley.eightfold.ai/careers",
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`MorganStanley custom request failed (${response.status})`);
+    }
+    const payload = await response.json();
+    const positions = Array.isArray(payload?.data?.positions) ? payload.data.positions : [];
+    for (const job of positions) {
+      const externalJobId = toJpmcText(job?.id) || safeText(job?.displayJobId, "") || safeText(job?.atsJobId, "");
+      if (!externalJobId) continue;
+      const locationList = Array.isArray(job?.locations) ? job.locations : [];
+      const location = locationList.length > 0 ? safeText(locationList[0], null) : null;
+      mergedJobs.push({
+        externalJobId,
+        title: safeText(job?.name, "Untitled role"),
+        location,
+        description: "",
+        applyUrl:
+          absoluteUrlOrFallback(safeText(job?.publicUrl, ""), "https://morganstanley.eightfold.ai/") ||
+          absoluteUrlOrFallback(safeText(job?.positionUrl, ""), "https://morganstanley.eightfold.ai/") ||
+          "https://morganstanley.eightfold.ai/careers",
+        postedAt: toIsoOrNull(job?.postedTs) ?? toIsoOrNull(job?.creationTs),
+        rawJson: {
+          id: job?.id ?? null,
+          displayJobId: job?.displayJobId ?? null,
+          atsJobId: job?.atsJobId ?? null,
+          parser: "morganstanley-pcsx-search",
+          start,
+        },
+      });
+    }
+  }
+
+  const dedup = new Map();
+  for (const job of mergedJobs) {
+    if (!dedup.has(job.externalJobId)) dedup.set(job.externalJobId, job);
+  }
+  const listJobs = [...dedup.values()];
+
+  const detailEnriched = await Promise.all(
+    listJobs.map(async (job) => {
+      const detailUrl = `https://morganstanley.eightfold.ai/api/pcsx/position_details?position_id=${encodeURIComponent(job.externalJobId)}&domain=${encodeURIComponent(domain)}&hl=${encodeURIComponent(hl)}`;
+      try {
+        const response = await fetch(detailUrl, {
+          headers: {
+            "user-agent": SHARED_USER_AGENT,
+            accept: "application/json",
+            "accept-language": "en-US,en;q=0.9",
+            referer: "https://morganstanley.eightfold.ai/careers",
+          },
+        });
+        if (!response.ok) return job;
+        const payload = await response.json();
+        const detail = payload?.data ?? null;
+        if (!detail || typeof detail !== "object") return job;
+
+        const detailedLocation =
+          safeText(detail.location, "") ||
+          (Array.isArray(detail.locations) && detail.locations.length > 0 ? safeText(detail.locations[0], "") : "") ||
+          null;
+        const description = safeText(detail.jobDescription, "") || job.description;
+
+        return {
+          ...job,
+          title: safeText(detail.name, "") || job.title,
+          location: detailedLocation || job.location,
+          description,
+          applyUrl:
+            absoluteUrlOrFallback(safeText(detail?.positionUserActions?.applyAction?.applyUrl, ""), "https://morganstanley.eightfold.ai/") ||
+            absoluteUrlOrFallback(safeText(detail.publicUrl, ""), "https://morganstanley.eightfold.ai/") ||
+            absoluteUrlOrFallback(safeText(detail.positionUrl, ""), "https://morganstanley.eightfold.ai/") ||
+            job.applyUrl,
+          postedAt: toIsoOrNull(detail.postedTs) ?? job.postedAt,
+          rawJson: {
+            ...(job.rawJson ?? {}),
+            detail_fetch: "morganstanley-position-details",
+            work_location_option: detail.workLocationOption ?? null,
           },
         };
       } catch {
@@ -1510,7 +1899,16 @@ async function fetchMetaCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const configuredCareerUrl = safeText(providerConfig.career_url, company.career_url);
   const defaultBootstrapUrl = "https://www.metacareers.com/jobsearch/?sort_by_new=true";
-  const bootstrapCandidates = dedupeNonEmpty([configuredCareerUrl, defaultBootstrapUrl]);
+  const canonicalCandidates = [
+    "https://www.metacareers.com/jobsearch/?sort_by_new=true",
+    "https://www.metacareers.com/jobsearch/",
+    "https://www.metacareers.com/jobs/",
+  ];
+  const bootstrapCandidates = dedupeNonEmpty(
+    configuredCareerUrl.toLowerCase().includes("metacareers.com")
+      ? [configuredCareerUrl, ...canonicalCandidates]
+      : canonicalCandidates,
+  );
 
   let bootstrapHtml = "";
   let lastBootstrapStatus = 0;
@@ -1532,11 +1930,15 @@ async function fetchMetaCustomJobs(company) {
     }
   }
   if (!bootstrapHtml.trim()) {
-    throw new Error(`Meta custom bootstrap request failed (${lastBootstrapStatus || 0})`);
+    // Meta bootstrap can intermittently fail with anti-bot 400 responses.
+    // Return empty instead of failing whole company run.
+    return [];
   }
   const lsd = /"LSD",\[\],\{"token":"([^"]+)"/.exec(bootstrapHtml)?.[1] ?? "";
   if (!lsd) {
-    throw new Error("Meta custom bootstrap missing lsd token");
+    const domFallback = extractJobsFromCareerDom(bootstrapHtml, defaultBootstrapUrl, "meta-dom-fallback");
+    if (domFallback.length > 0) return domFallback;
+    return [];
   }
   const jazoest = computeJazoest(lsd);
 
@@ -1588,7 +1990,9 @@ async function fetchMetaCustomJobs(company) {
     body: graphBody.toString(),
   });
   if (!graphqlResponse.ok) {
-    throw new Error(`Meta custom request failed (${graphqlResponse.status})`);
+    const domFallback = extractJobsFromCareerDom(bootstrapHtml, defaultBootstrapUrl, "meta-dom-fallback");
+    if (domFallback.length > 0) return domFallback;
+    return [];
   }
   const payload = await graphqlResponse.json();
   const jobs = Array.isArray(payload?.data?.job_search_with_featured_jobs?.all_jobs)
@@ -1597,7 +2001,7 @@ async function fetchMetaCustomJobs(company) {
 
   const listingJobs = jobs
     .map((job) => {
-      const externalJobId = safeText(job?.id, "");
+      const externalJobId = toJpmcText(job?.id);
       if (!externalJobId) return null;
       const applyUrl = `https://www.metacareers.com/profile/job_details/${encodeURIComponent(externalJobId)}/`;
       const locations = Array.isArray(job?.locations) ? job.locations.filter(Boolean) : [];
@@ -1630,6 +2034,193 @@ async function fetchMetaCustomJobs(company) {
           detail_fetch: "success",
         },
       };
+    }),
+  );
+
+  return enriched;
+}
+
+function inferJpmcSiteNumber(careerUrl, providerConfig) {
+  const fromConfig = safeText(providerConfig.site_number, "");
+  if (fromConfig) return fromConfig;
+  const fromUrl = /\/sites\/(CX_\d+)/i.exec(careerUrl)?.[1];
+  if (fromUrl) return fromUrl;
+  return "CX_1001";
+}
+
+function toJpmcLocation(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const asText = (value) => safeText(value, "");
+  const direct =
+    asText(raw.workLocation) ||
+    asText(raw.PrimaryLocation) ||
+    asText(raw.primaryLocation) ||
+    asText(raw.location) ||
+    asText(raw.Location) ||
+    asText(raw.locationName);
+  if (direct) return direct;
+  const fromObj =
+    asText(raw.workLocation?.displayName) ||
+    asText(raw.workLocation?.name) ||
+    asText(raw.primaryLocation?.displayName) ||
+    asText(raw.primaryLocation?.name);
+  if (fromObj) return fromObj;
+  const otherLocations = Array.isArray(raw.otherWorkLocations) ? raw.otherWorkLocations : [];
+  for (const entry of otherLocations) {
+    const candidate = asText(entry?.displayName) || asText(entry?.name) || asText(entry);
+    if (candidate) return candidate;
+  }
+  return null;
+}
+
+function toJpmcText(value) {
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "bigint") return String(value);
+  return "";
+}
+
+async function fetchJpmorganChaseCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const configuredCareerUrl = safeText(providerConfig.career_url, company.career_url);
+  const origin = safeText(providerConfig.origin, "") || (() => {
+    try {
+      const parsed = new URL(configuredCareerUrl);
+      return `${parsed.protocol}//${parsed.host}`;
+    } catch {
+      return "https://jpmc.fa.oraclecloud.com";
+    }
+  })();
+  const siteNumber = inferJpmcSiteNumber(configuredCareerUrl, providerConfig);
+  const limit = Math.max(1, Number(providerConfig.limit ?? 25));
+  const finder = `findReqs;siteNumber=${siteNumber},facetsList=LOCATIONS;WORK_LOCATIONS;WORKPLACE_TYPES;TITLES;CATEGORIES;ORGANIZATIONS;POSTING_DATES;FLEX_FIELDS,limit=${limit},sortBy=POSTING_DATES_DESC`;
+  const listUrl = new URL("/hcmRestApi/resources/latest/recruitingCEJobRequisitions", origin);
+  listUrl.searchParams.set("onlyData", "true");
+  listUrl.searchParams.set(
+    "expand",
+    "requisitionList.workLocation,requisitionList.otherWorkLocations,requisitionList.secondaryLocations,flexFieldsFacet.values,requisitionList.requisitionFlexFields",
+  );
+  listUrl.searchParams.set("finder", finder);
+
+  const response = await fetch(listUrl.toString(), {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "*/*",
+      "accept-language": "en",
+      "content-type": "application/vnd.oracle.adf.resourceitem+json;charset=utf-8",
+      "ora-irc-language": "en",
+      referer: `${origin}/hcmUI/CandidateExperience/en/sites/${encodeURIComponent(siteNumber)}/jobs?sortBy=POSTING_DATES_DESC`,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`JPMorganChase custom request failed (${response.status})`);
+  }
+
+  const payload = await response.json();
+  const requisitionListDirect = Array.isArray(payload?.requisitionList)
+    ? payload.requisitionList
+    : Array.isArray(payload?.data?.requisitionList)
+      ? payload.data.requisitionList
+      : [];
+  const itemsList = Array.isArray(payload?.items)
+    ? payload.items
+    : Array.isArray(payload?.data?.items)
+      ? payload.data.items
+      : [];
+  const requisitionListFromItems = itemsList.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    if (Array.isArray(entry?.requisitionList)) return entry.requisitionList;
+    if (entry?.requisitionList && typeof entry.requisitionList === "object") return [entry.requisitionList];
+    return [entry];
+  });
+  const requisitionList = requisitionListDirect.length > 0 ? requisitionListDirect : requisitionListFromItems;
+
+  const listing = requisitionList
+    .map((item) => {
+      const externalJobId =
+        toJpmcText(item?.Id) ||
+        toJpmcText(item?.id) ||
+        toJpmcText(item?.requisitionId) ||
+        toJpmcText(item?.requisitionNumber) ||
+        toJpmcText(item?.RequisitionNumber) ||
+        toJpmcText(item?.jobId) ||
+        toJpmcText(item?.JobId);
+      if (!externalJobId) return null;
+      const title = toJpmcText(item?.Title) || toJpmcText(item?.title) || "Untitled role";
+      const postedAt =
+        toIsoOrNull(item?.PostedDate) ||
+        toIsoOrNull(item?.postedDate) ||
+        toIsoOrNull(item?.ExternalPostedStartDate) ||
+        toIsoOrNull(item?.externalPostedStartDate);
+      const applyUrl = `${origin}/hcmUI/CandidateExperience/en/sites/${encodeURIComponent(siteNumber)}/jobs/preview/${encodeURIComponent(externalJobId)}/?sortBy=POSTING_DATES_DESC`;
+      return {
+        externalJobId,
+        title,
+        location: toJpmcLocation(item),
+        description: "",
+        applyUrl,
+        postedAt,
+        rawJson: {
+          parser: "jpmc-oracle-list",
+          id: externalJobId,
+        },
+      };
+    })
+    .filter(Boolean);
+
+  const detailUrl = new URL("/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails", origin);
+  detailUrl.searchParams.set("expand", "all");
+  detailUrl.searchParams.set("onlyData", "true");
+
+  const enriched = await Promise.all(
+    listing.map(async (job) => {
+      try {
+        const finderValue = `ById;Id=\"${job.externalJobId}\",siteNumber=${siteNumber}`;
+        const url = new URL(detailUrl.toString());
+        url.searchParams.set("finder", finderValue);
+        const detailResponse = await fetch(url.toString(), {
+          headers: {
+            "user-agent": SHARED_USER_AGENT,
+            accept: "*/*",
+            "accept-language": "en",
+            "content-type": "application/vnd.oracle.adf.resourceitem+json;charset=utf-8",
+            "ora-irc-language": "en",
+            referer: `${origin}/hcmUI/CandidateExperience/en/sites/${encodeURIComponent(siteNumber)}/jobs/preview/${encodeURIComponent(job.externalJobId)}/?sortBy=POSTING_DATES_DESC`,
+          },
+        });
+        if (!detailResponse.ok) return job;
+        const detailPayload = await detailResponse.json();
+        const detail = detailPayload?.items?.[0] ?? detailPayload;
+        if (!detail || typeof detail !== "object") return job;
+
+        const description =
+          safeText(detail?.Description, "") ||
+          safeText(detail?.description, "") ||
+          safeText(detail?.jobDescription, "") ||
+          safeText(detail?.requisitionDescription, "") ||
+          safeText(detail?.ExternalDescriptionStr, "");
+
+        const detailLocation = toJpmcLocation(detail) || job.location;
+        const detailPostedAt =
+          toIsoOrNull(detail?.PostedDate) ||
+          toIsoOrNull(detail?.postedDate) ||
+          toIsoOrNull(detail?.ExternalPostedStartDate) ||
+          toIsoOrNull(detail?.externalPostedStartDate) ||
+          job.postedAt;
+
+        return {
+          ...job,
+          title: safeText(detail?.Title, "") || safeText(detail?.title, "") || job.title,
+          location: detailLocation,
+          description: description || job.description,
+          postedAt: detailPostedAt,
+          rawJson: {
+            ...(job.rawJson ?? {}),
+            parser: "jpmc-oracle-detail",
+          },
+        };
+      } catch {
+        return job;
+      }
     }),
   );
 
@@ -1682,8 +2273,14 @@ function resolveCustomAdapter(company) {
   if (adapterKey.includes("amazon")) {
     return fetchAmazonCustomJobs;
   }
+  if (adapterKey.includes("ibm")) {
+    return fetchIBMCustomJobs;
+  }
   if (adapterKey.includes("microsoft")) {
     return fetchMicrosoftCustomJobs;
+  }
+  if (adapterKey.includes("morganstanley") || adapterKey.includes("morgan")) {
+    return fetchMorganStanleyCustomJobs;
   }
   if (adapterKey.includes("google")) {
     return fetchGoogleCustomJobs;
@@ -1694,11 +2291,17 @@ function resolveCustomAdapter(company) {
   if (adapterKey.includes("meta")) {
     return fetchMetaCustomJobs;
   }
+  if (adapterKey.includes("jpmorganchase") || adapterKey.includes("jpmc") || adapterKey.includes("chase")) {
+    return fetchJpmorganChaseCustomJobs;
+  }
   if (careerUrl.includes("metacareers.com")) {
     return fetchMetaCustomJobs;
   }
   if (careerUrl.includes("careers.microsoft.com")) {
     return fetchMicrosoftCustomJobs;
+  }
+  if (careerUrl.includes("morganstanley.eightfold.ai")) {
+    return fetchMorganStanleyCustomJobs;
   }
   if (careerUrl.includes("google.com/about/careers")) {
     return fetchGoogleCustomJobs;
@@ -1708,6 +2311,12 @@ function resolveCustomAdapter(company) {
   }
   if (careerUrl.includes("amazon.jobs")) {
     return fetchAmazonCustomJobs;
+  }
+  if (careerUrl.includes("fa.oraclecloud.com") && careerUrl.includes("/CandidateExperience/")) {
+    return fetchJpmorganChaseCustomJobs;
+  }
+  if (careerUrl.includes("ibm.com") || careerUrl.includes("careers.ibm.com")) {
+    return fetchIBMCustomJobs;
   }
   return fetchGenericCustomJobs;
 }
@@ -1748,21 +2357,6 @@ async function filterCustomJobsForIngestion(db, company, providerType, jobs) {
     };
   });
   if (enriched.length === 0) return [];
-
-  const topFiveIds = enriched.slice(0, 5).map((job) => job.externalJobId);
-  if (topFiveIds.length >= 5) {
-    const { data: topExisting, error: topError } = await db
-      .from("jobs")
-      .select("external_job_id")
-      .eq("company_id", company.id)
-      .eq("source_provider", providerType)
-      .in("external_job_id", topFiveIds);
-    if (topError) throw topError;
-    const topExistingSet = new Set((topExisting ?? []).map((row) => row.external_job_id).filter(Boolean));
-    if (topFiveIds.every((id) => topExistingSet.has(id))) {
-      return [];
-    }
-  }
 
   const allIds = enriched.map((job) => job.externalJobId);
   const { data: existingRows, error: existingError } = await db

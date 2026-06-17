@@ -84,7 +84,7 @@ function formatMetricBreakdown(match) {
   const rows = [
     ["Metric", "Weight", "Score"],
     ["Skill Match", "30", `${skillScore ?? "N/A"}/30`],
-    ["Role Match", "20", `${roleScore ?? "N/A"}/20`],
+    ["Role Baseline", "20", `${roleScore ?? "N/A"}/20`],
     ["Experience Match", "15", `${experienceScore ?? "N/A"}/15`],
     ["Location Match", "10", `${locationScore ?? "N/A"}/10`],
     ["Semantic Match", "25", `${semanticScore ?? "N/A"}/25`],
@@ -120,7 +120,7 @@ function getMetricBreakdownRows(match) {
 
   return [
     { metric: "Skill Match", weight: 30, score: skillScore, max: 30 },
-    { metric: "Role Match", weight: 20, score: roleScore, max: 20 },
+    { metric: "Role Baseline", weight: 20, score: roleScore, max: 20 },
     { metric: "Experience Match", weight: 15, score: experienceScore, max: 15 },
     { metric: "Location Match", weight: 10, score: locationScore, max: 10 },
     { metric: "Semantic Match", weight: 25, score: semanticScore, max: 25 },

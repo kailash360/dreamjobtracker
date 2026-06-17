@@ -232,11 +232,23 @@ a {
   margin-top: auto;
 }
 
+.sidebar-score-help {
+  margin-top: auto;
+}
+
 .sidebar-profile-menu-content {
   left: 0;
   right: auto;
   bottom: calc(100% + 8px);
   top: auto;
+}
+
+.sidebar-score-help-btn {
+  justify-content: center;
+}
+
+.sidebar-collapsed .sidebar-score-help-btn .score-help-label {
+  display: none;
 }
 
 .profile-menu-email {
@@ -917,6 +929,45 @@ a {
 
 .dashboard-see-all-btn {
   min-width: 190px;
+}
+
+.admin-stats-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.admin-section-card {
+  padding: 14px;
+}
+
+.admin-inner-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.admin-card {
+  flex: 1 1 220px;
+  padding: 12px 14px;
+  min-height: 96px;
+}
+
+.admin-card .muted {
+  font-size: 13px;
+  margin: 0;
+}
+
+.admin-metric-card h3 {
+  font-size: 32px;
+  line-height: 1.1;
+  margin: 4px 0 0;
+}
+
+.admin-health-card h3 {
+  font-size: 22px;
+  line-height: 1.2;
+  margin: 0 0 8px;
 }
 
 @media (max-width: 860px) {

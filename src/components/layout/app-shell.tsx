@@ -7,6 +7,7 @@ import { signOut } from "@/actions/auth";
 import { Navigation } from "./navigation";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { AppearanceToggle } from "@/components/settings/appearance-toggle";
+import { ScoreCalculationHelp } from "@/components/dashboard/score-calculation-help";
 
 type AppShellProps = {
   title: string;
@@ -51,6 +52,10 @@ export function AppFrame({ userName, userEmail, isAdmin, children }: AppFramePro
             </button>
           </div>
           <Navigation isAdmin={isAdmin} />
+          <ScoreCalculationHelp
+            containerClassName="sidebar-score-help"
+            buttonClassName="btn btn-track-untracked sidebar-action-btn sidebar-score-help-btn"
+          />
           <details className="profile-menu sidebar-profile-menu">
             <summary className="profile-menu-trigger">
               <UserCircle2 size={18} />

@@ -7,20 +7,21 @@ const MATCH_RULES = [
   {
     title: "Skill Match",
     max: 30,
-    how: "Checks overlap between your profile skills and required job skills.",
-    example: "You match 8 of 10 required skills -> 24/30",
+    how: "Scores skill coverage in bands so partial matches still get strong credit.",
+    example: "30% -> decent, 50% -> very good, 70%+ -> near max, 90%+ -> 30/30",
   },
   {
-    title: "Role Match",
+    title: "Role Baseline",
     max: 20,
-    how: "Compares your preferred/current role with the job title (including common role synonyms).",
-    example: "Preferred role aligns with job family -> 16/20",
+    how: "Role naming varies across companies, so this component is kept constant for all candidates.",
+    example: "Neutral baseline applied -> 20/20",
   },
   {
     title: "Experience Match",
     max: 15,
-    how: "Compares your years of experience to required experience (with tolerance in scoring logic).",
-    example: "You are close to required experience -> 12/15",
+    how: "Uses year-gap bands against required experience.",
+    example:
+      "Standard: Match/exceed 15, lag1 14, lag2 11, lag3 8 | Edge case (required <=3y): >=3y -> 15, >=2y -> 11, <2y -> 0",
   },
   {
     title: "Location Match",
@@ -36,17 +37,22 @@ const MATCH_RULES = [
   },
 ] as const;
 
-const EXAMPLE_TOTAL = 24 + 16 + 12 + 8 + 19;
+const EXAMPLE_TOTAL = 24 + 20 + 12 + 8 + 19;
 
-export function ScoreCalculationHelp() {
+type ScoreCalculationHelpProps = {
+  containerClassName?: string;
+  buttonClassName?: string;
+};
+
+export function ScoreCalculationHelp({ containerClassName, buttonClassName }: ScoreCalculationHelpProps) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <div className="actions-row mt-3" style={{ justifyContent: "flex-end" }}>
-        <button className="btn btn-track-untracked" type="button" onClick={() => setOpen(true)}>
+      <div className={containerClassName ?? "actions-row mt-3"} style={containerClassName ? undefined : { justifyContent: "flex-end" }}>
+        <button className={buttonClassName ?? "btn btn-track-untracked"} type="button" onClick={() => setOpen(true)}>
           <CircleHelp size={15} />
-          How is score calculated?
+          <span className="score-help-label">How is score calculated?</span>
         </button>
       </div>
 
@@ -82,7 +88,7 @@ export function ScoreCalculationHelp() {
             <article className="card mt-16 score-help-example">
               <p className="m-0 font-semibold">Worked Example</p>
               <p className="muted m-0 mt-2">
-                Example job score = 24 (Skill) + 16 (Role) + 12 (Experience) + 8 (Location) + 19 (Semantic)
+                Example job score = 24 (Skill) + 20 (Role Baseline) + 12 (Experience) + 8 (Location) + 19 (Semantic)
               </p>
               <p className="m-0 mt-2">
                 <span className="badge badge-green">Final Match Score: {EXAMPLE_TOTAL}/100 ({EXAMPLE_TOTAL}%)</span>

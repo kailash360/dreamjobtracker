@@ -6,7 +6,6 @@ import { listTopUserMatches, listUserMatchScores } from "@/lib/db/repositories/j
 import { getUserNotifications } from "@/lib/notifications/service";
 import { getDbClient } from "@/lib/db/client";
 import { TopMatchesGrid } from "@/components/dashboard/top-matches-grid";
-import { ScoreCalculationHelp } from "@/components/dashboard/score-calculation-help";
 import { Building2, CalendarClock, ExternalLink, BriefcaseBusiness, Sparkles } from "lucide-react";
 import { getMatchScoreMeta } from "@/lib/matching/match-score-meta";
 
@@ -70,12 +69,6 @@ export default async function DashboardPage() {
         title={`Good Evening${user?.email ? "" : ""}`}
         subtitle={`${matchScores.length} new jobs found today. Focus on your strongest matches first.`}
       />
-
-      <div className="mt-16" style={{marginTop: 16}}>
-        <ScoreCalculationHelp />
-      </div>
-
-
       <section className="grid grid-4">
         <article className="card">
           <p className="muted">Profile Completion</p>

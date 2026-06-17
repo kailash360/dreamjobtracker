@@ -70,10 +70,10 @@ export async function processResumeUpload(userId: string, file: File, resumeUrl?
       const embedding = await generateEmbedding(embeddingInput);
       await db.from("profile_embeddings").upsert({
         user_id: userId,
-        embedding,
+        embedding: padEmbeddingToLegacyDimension(embedding),
         source_text: embeddingInput,
         model: FASTEMBED_MODEL_NAME,
-        embedding_dim: FASTEMBED_DIMENSION,
+        embedding_dim: LEGACY_VECTOR_DIMENSION,
         generated_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
@@ -82,6 +82,7 @@ export async function processResumeUpload(userId: string, file: File, resumeUrl?
         {
           userId,
           sourceDimension: FASTEMBED_DIMENSION,
+          storedDimension: LEGACY_VECTOR_DIMENSION,
         },
         "profile",
         userId,
