@@ -1,7 +1,12 @@
+ "use client";
+
 import type { ReactNode } from "react";
+import { useState } from "react";
+import { ChevronDown, PanelLeft, PanelLeftClose, UserCircle2 } from "lucide-react";
 import { signOut } from "@/actions/auth";
 import { Navigation } from "./navigation";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 type AppShellProps = {
   title: string;
@@ -26,31 +31,49 @@ type PageHeaderProps = {
 
 export function AppFrame({ userName, userEmail, isAdmin, children }: AppFrameProps) {
   const displayIdentity = userName?.trim() || userEmail || "Signed in";
+  const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="grid">
-          <div className="logo">DreamJobTracker</div>
+    <div className="app-shell bg-background text-foreground">
+      <aside className={`sidebar ${collapsed ? "sidebar-collapsed" : ""}`}>
+        <div className="grid gap-4">
+          <div className="sidebar-header">
+            <div className="logo">
+              <span className="logo-text">DreamJobTracker</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary sidebar-collapse-btn"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={() => setCollapsed((value) => !value)}
+            >
+              {collapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+          </div>
           <Navigation isAdmin={isAdmin} />
-        </div>
-        <div className="card">
-          <p
-            className="muted"
-            style={{ margin: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-            title={displayIdentity}
-          >
-            {displayIdentity}
-          </p>
-          <form action={signOut} style={{ marginTop: 12 }}>
-            <SubmitButton className="btn btn-secondary" pendingLabel="Logging out...">
-              Logout
-            </SubmitButton>
-          </form>
         </div>
       </aside>
 
       <main className="main-content">
+        <header className="topbar">
+          <div className="topbar-spacer" />
+          <details className="profile-menu">
+            <summary className="profile-menu-trigger">
+              <UserCircle2 size={18} />
+              <span className="profile-name">{displayIdentity}</span>
+              <ChevronDown size={16} />
+            </summary>
+            <div className="profile-menu-content card">
+              <p className="muted profile-menu-email">{userEmail ?? displayIdentity}</p>
+              <ThemeToggle className="sidebar-action-btn" />
+              <form action={signOut}>
+                <SubmitButton className="btn btn-secondary sidebar-action-btn" pendingLabel="Logging out...">
+                  Logout
+                </SubmitButton>
+              </form>
+            </div>
+          </details>
+        </header>
         <div className="section-stack">{children}</div>
       </main>
       <Navigation isAdmin={isAdmin} mobile />

@@ -28,21 +28,21 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         {params.success ? <p className="badge badge-green">{params.success}</p> : null}
 
         {isAdminLogin ? (
-          <form action={signInAdminWithPassword} className="form-grid" style={{ marginTop: 16 }}>
-            <p className="muted" style={{ margin: 0 }}>
+          <form action={signInAdminWithPassword} className="form-grid mt-16">
+            <p className="muted m-0">
               Admin login requires email and password.
             </p>
             <input className="input" name="email" type="email" required defaultValue={email} placeholder="admin email" />
             <input className="input" name="password" type="password" required placeholder="password" />
-            <SubmitButton className="btn btn-primary" style={{ width: "100%" }} pendingLabel="Signing in...">
+            <SubmitButton className="btn btn-primary w-full" pendingLabel="Signing in...">
               Sign in to Admin
             </SubmitButton>
           </form>
         ) : (
           <>
-            <form action={signInWithGoogle} style={{ marginTop: 16 }}>
+            <form action={signInWithGoogle} className="mt-16">
               <input type="hidden" name="next" value={next} />
-              <SubmitButton className="btn btn-primary" style={{ width: "100%" }} pendingLabel="Redirecting...">
+              <SubmitButton className="btn btn-primary w-full" pendingLabel="Redirecting...">
                 Continue with Google
               </SubmitButton>
             </form>
@@ -50,7 +50,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             <EmailOtpForm next={next} initialEmail={email} />
           </>
         )}
-        <p className="muted" style={{ marginTop: 10 }}>
+        <p className="muted mt-3">
           <Link href="/forgot-password">Forgot password?</Link> · <Link href="/signup">Create account</Link>
         </p>
       </section>

@@ -1,7 +1,8 @@
 import { PageHeader } from "@/components/layout/app-shell";
-import { JobPostedMeta } from "@/components/jobs/job-posted-meta";
 import { listCompanies } from "@/lib/db/repositories/company-repo";
 import { listJobs } from "@/lib/db/repositories/job-repo";
+import { formatDateTime12Hour } from "@/lib/date-time-format";
+import { Building2, CalendarClock, MapPin } from "lucide-react";
 
 export default async function JobsPage() {
   const jobs = await listJobs({ limit: 12 });
@@ -12,23 +13,23 @@ export default async function JobsPage() {
     <>
       <PageHeader title="Jobs" subtitle="Main discovery page with fast filtering and one-click apply." />
       <section className="card">
-        <div className="grid grid-4">
-          <input className="input" placeholder="Search role, skill, company..." />
-          <select className="select" defaultValue="">
+        <div className="grid jobs-filters-grid">
+          <input className="input jobs-filter-input" placeholder="Search role, skill, company..." />
+          <select className="select jobs-filter-input" defaultValue="">
             <option value="" disabled>
               Company
             </option>
             <option>Stripe</option>
             <option>Google</option>
           </select>
-          <select className="select" defaultValue="">
+          <select className="select jobs-filter-input" defaultValue="">
             <option value="" disabled>
               Location
             </option>
             <option>Remote</option>
             <option>Bengaluru</option>
           </select>
-          <select className="select" defaultValue="">
+          <select className="select jobs-filter-input" defaultValue="">
             <option value="" disabled>
               Match Score
             </option>
@@ -42,33 +43,50 @@ export default async function JobsPage() {
       <section className="grid grid-3 mt-16">
         {jobs.length === 0 ? (
           <article className="card">
-            <h3>No matching jobs yet.</h3>
-            <p className="muted">This is the empty state for active filters. Adjust match score or location filters.</p>
+            <h3>No jobs yet</h3>
+            <p className="muted">No matching jobs found. Try adjusting company or location filters.</p>
           </article>
         ) : (
           jobs.map((job) => (
-            <article className="card" key={job.id}>
-              <h3>{job.title}</h3>
-              <p className="muted" style={{ marginTop: 0 }}>
-                {companyById.get(job.company_id) ?? "Unknown Company"}
-              </p>
-              <JobPostedMeta location={job.location} postedAt={job.posted_at} />
-              <p>
-                <span className="badge badge-yellow">Match pending</span>
-              </p>
-              <div className="actions-row">
-                <a className="btn btn-primary" href={job.apply_url} target="_blank" rel="noreferrer">
-                  Apply For Job
-                </a>
-                <button className="btn btn-secondary">Save</button>
+            <article className="card top-match-card jobs-result-card" key={job.id}>
+              <div className="jobs-result-body">
+                <div className="jobs-result-info">
+                    <span className="badge badge-blue w-fit" style={{marginTop: "6px" ,marginBottom: "6px"}}>Match Pending</span>
+                  <h4 className="jobs-result-title">{job.title}</h4>
+                  <div className="jobs-result-details">
+                    <p className="muted jobs-result-meta jobs-result-meta-row">
+                      <Building2 size={12} style={{ marginRight: 4 }} />
+                      {companyById.get(job.company_id) ?? "Unknown Company"}
+                    </p>
+                    <p className="muted jobs-result-meta jobs-result-meta-row">
+                      <MapPin size={12} style={{ marginRight: 4 }} />
+                      {job.location ?? "Remote"}
+                    </p>
+                    <p className="muted jobs-result-meta jobs-result-meta-row">
+                      <CalendarClock size={12} style={{ marginRight: 4 }} />
+                      {job.posted_at
+                        ? formatDateTime12Hour(job.posted_at, {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })
+                        : "Recently"}
+                    </p>
+                  </div>
+                </div>
+                <div className="jobs-result-actions">
+                  <button className="btn btn-track-untracked jobs-action-btn">Save</button>
+                  <a className="btn btn-primary jobs-action-btn" href={job.apply_url} target="_blank" rel="noreferrer">
+                    Apply
+                  </a>
+                </div>
               </div>
             </article>
           ))
         )}
       </section>
-      <p style={{ marginTop: 12 }}>
-        <span className="badge badge-dev">Under Development: advanced filters, sorting, and job detail drawer</span>
-      </p>
     </>
   );
 }

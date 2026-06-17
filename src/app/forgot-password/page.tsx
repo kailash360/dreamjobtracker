@@ -21,7 +21,7 @@ export default async function ForgotPasswordPage({ searchParams }: ForgotPasswor
         {params.error ? <p className="badge badge-red">{params.error}</p> : null}
         {params.success ? <p className="badge badge-green">{params.success}</p> : null}
 
-        <form action={requestPasswordReset} className="form-grid" style={{ marginTop: 12 }}>
+        <form action={requestPasswordReset} className="form-grid mt-3">
           <input className="input" type="email" name="email" placeholder="you@example.com" required />
           <SubmitButton className="btn btn-primary" pendingLabel="Sending...">
             Send Reset Link

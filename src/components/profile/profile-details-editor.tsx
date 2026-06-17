@@ -130,17 +130,27 @@ export function ProfileDetailsEditor({ initialProfile, optionSets }: ProfileDeta
       </section>
       <section className="grid grid-3">
         <article className="card">
-          <h3>Basic Info</h3>
+          <h3>About</h3>
           <p className="muted" style={{ marginTop: 12 }}>
             {profile?.full_name ?? "Add your name"}, {profile?.current_role ?? "add current role"}
           </p>
         </article>
         <article className="card">
           <h3>Skills</h3>
-          <p className="muted">{skillsLabel}</p>
+          <div className="actions-row">
+            {(profile?.skills ?? []).length === 0 ? (
+              <p className="muted">{skillsLabel}</p>
+            ) : (
+              (profile?.skills ?? []).map((skill) => (
+                <span key={skill} className="badge badge-blue">
+                  {skill}
+                </span>
+              ))
+            )}
+          </div>
         </article>
         <article className="card">
-          <h3>Locations</h3>
+          <h3>Preferences</h3>
           <p className="muted">{locationsLabel}</p>
         </article>
       </section>

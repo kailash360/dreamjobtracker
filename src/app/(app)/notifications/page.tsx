@@ -13,19 +13,8 @@ export default async function NotificationsPage() {
   return (
     <>
       <PageHeader title="Notifications" subtitle="Understand why each role matched and when alerts were sent." />
-      <section className="card">
-        <div className="actions-row">
-          <button className="btn btn-primary" type="button">
-            Unread
-          </button>
-          <button className="btn btn-secondary" type="button">
-            Read
-          </button>
-        </div>
-      </section>
-
       <NotificationsTable notifications={notifications} matches={matches} />
-      <p style={{ marginTop: 12 }}>
+      <p className="mt-3">
         <span className="badge badge-dev">Under Development: read/unread filters and detailed notification reasons</span>
       </p>
     </>

@@ -7,10 +7,10 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Configure alert behavior and minimum match score threshold." />
+      <PageHeader title="Settings" subtitle="Manage your account, notifications, appearance, and privacy." />
       <section className="card">
-        <h3>Notification Settings</h3>
-        <div className="grid form-grid-2" style={{ marginTop: 12 }}>
+        <h3 className="m-0 text-xl">Account</h3>
+        <div className="grid form-grid-2 mt-3">
           <button className="btn btn-primary" type="button">
             Email Alerts Enabled
           </button>
@@ -20,6 +20,14 @@ export default async function SettingsPage() {
         </div>
       </section>
       <NotificationPreferences profile={profile ?? null} />
+      <section className="card mt-16">
+        <h3 className="m-0 text-xl">Appearance</h3>
+        <p className="muted mt-3">Use the profile menu in the top-right to toggle theme.</p>
+      </section>
+      <section className="card mt-16">
+        <h3 className="m-0 text-xl">Privacy</h3>
+        <p className="muted mt-3">Control what data is used to personalize job matching and recommendations.</p>
+      </section>
     </>
   );
 }

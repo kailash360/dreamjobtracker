@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Building2, BriefcaseBusiness, CalendarClock, MapPin, Sparkles } from "lucide-react";
 import type { NotificationListItem } from "@/lib/db/repositories/job-repo";
-import { formatDateTime12Hour } from "@/lib/date-time-format";
 
 type MatchLike = {
   job_id?: string;
@@ -34,26 +34,32 @@ function toNumber(value: unknown) {
 
 function formatSentTime(value: string | null) {
   if (!value) return "Pending";
-  return formatDateTime12Hour(value, {
-    locale: "en-GB",
+  return new Intl.DateTimeFormat("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  });
+    hour12: true,
+  })
+    .format(new Date(value))
+    .replace(/\bam\b/g, "AM")
+    .replace(/\bpm\b/g, "PM");
 }
 
 function formatDateTime(value: string | null | undefined) {
   if (!value) return "Not available";
-  return formatDateTime12Hour(value, {
-    locale: "en-GB",
+  return new Intl.DateTimeFormat("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  });
+    hour12: true,
+  })
+    .format(new Date(value))
+    .replace(/\bam\b/g, "AM")
+    .replace(/\bpm\b/g, "PM");
 }
 
 function getBreakdown(match?: MatchLike | null) {
@@ -73,6 +79,13 @@ function getBreakdown(match?: MatchLike | null) {
     { metric: "Location Match", score: location, max: 10 },
     { metric: "Semantic Match", score: semantic, max: 25 },
   ];
+}
+
+function getScoreMeta(score: number) {
+  if (score >= 90) return { tone: "badge-green", label: "Strong Match" };
+  if (score >= 75) return { tone: "badge-blue", label: "Great Match" };
+  if (score >= 60) return { tone: "badge-yellow", label: "Good Match" };
+  return { tone: "badge-gray", label: "Weak Match" };
 }
 
 export function NotificationsTable({
@@ -102,112 +115,117 @@ export function NotificationsTable({
 
   return (
     <>
-      <section className="card" style={{ marginTop: 16 }}>
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Company</th>
-                <th>Role</th>
-                <th>Match Score</th>
-                <th>Sent Time</th>
-                <th>Status</th>
-                <th>Analysis</th>
-              </tr>
-            </thead>
-            <tbody>
-              {notifications.length === 0 ? (
-                <tr>
-                  <td colSpan={6}>No notifications yet.</td>
-                </tr>
-              ) : (
-                notifications.map((notification) => {
-                  const match = matchByJobId.get(notification.job_id);
-                  const score = toNumber(notification.match_score) ?? toNumber(match?.match_score) ?? toNumber(match?.score);
-                  return (
-                    <tr key={notification.id}>
-                      <td>{notification.company_name ?? "Unknown company"}</td>
-                      <td>{notification.job_title ?? "Unknown role"}</td>
-                      <td>
-                        <span className="badge badge-yellow">{score != null ? `${Math.round(score)}` : "N/A"}</span>
-                      </td>
-                      <td>{formatSentTime(notification.sent_at)}</td>
-                      <td>{notification.status}</td>
-                      <td>
-                        <button className="btn btn-secondary" type="button" onClick={() => setSelected(notification)}>
-                          View Analysis
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+      <section className="card mt-16">
+        <div className="grid">
+          {notifications.length === 0 ? (
+            <article className="card">
+              <p className="muted">No notifications yet.</p>
+            </article>
+          ) : (
+            notifications.slice(0, 20).map((notification) => {
+              const match = matchByJobId.get(notification.job_id);
+              const score = toNumber(notification.match_score) ?? toNumber(match?.match_score) ?? toNumber(match?.score) ?? 0;
+              const tone = score >= 90 ? "badge-green" : score >= 75 ? "badge-blue" : score >= 60 ? "badge-yellow" : "badge-gray";
+              return (
+                <article key={notification.id} className="card top-match-card notifications-item-card">
+                  <div className="notifications-item-left">
+                    <p className="m-0 flex items-center text-base font-semibold notifications-role">
+                      <BriefcaseBusiness size={15} className="notifications-icon" />
+                      <span>{notification.job_title ?? "Unknown role"}</span>
+                    </p>
+                    <p className="muted m-0 flex items-center text-[14px]">
+                      <Building2 size={13} className="notifications-icon" />
+                      <span>{notification.company_name ?? "Unknown company"}</span>
+                    </p>
+                    <p className="muted m-0 flex items-center text-[14px]">
+                      <MapPin size={13} className="notifications-icon" />
+                      <span>{match?.jobs?.location ?? "Location not specified"}</span>
+                    </p>
+                    <p className="muted m-0 flex items-center text-[14px]">
+                      <CalendarClock size={13} className="notifications-icon" />
+                      <span>{formatSentTime(notification.sent_at)}</span>
+                    </p>
+                  </div>
+                  <div className="notifications-item-right">
+                    <p className="m-0 text-[14px] notifications-score-wrap">
+                      <span className={`badge ${tone} notifications-score-chip`}>
+                        <Sparkles size={13} style={{ marginRight: 4 }} />
+                        {Math.round(score)}% Match
+                      </span>
+                    </p>
+                    <button className="btn btn-track-untracked notifications-action-btn" type="button" onClick={() => setSelected(notification)}>
+                      View Analysis
+                    </button>
+                  </div>
+                </article>
+              );
+            })
+          )}
         </div>
       </section>
 
       {selected ? (
         <div role="dialog" aria-modal="true" className="modal-overlay" onClick={() => setSelected(null)}>
-          <div
-            className="card modal-card"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <h3 style={{ margin: 0 }}>Match Analysis</h3>
+          <div className="card modal-card" onClick={(event) => event.stopPropagation()} style={{ width: "min(920px, 100%)" }}>
+            <div className="actions-row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <div style={{ marginLeft: 12 }}>
+                <h3 style={{ margin: 0 }}>Match Analysis</h3>
+                <p className="muted" style={{ margin: "6px 0 0" }}>
+                  Full breakdown for this notification.
+                </p>
+              </div>
               <button className="btn btn-secondary" type="button" onClick={() => setSelected(null)}>
                 Close
               </button>
             </div>
 
-            <div style={{ display: "grid", gap: 8, marginBottom: 14 }}>
-              <p style={{ margin: 0 }}>
-                <strong>Company:</strong> {selected.company_name ?? "Unknown company"}
-              </p>
-              <p style={{ margin: 0 }}>
-                <strong>Role:</strong> {selected.job_title ?? selectedMatch?.jobs?.title ?? "Unknown role"}
-              </p>
-              <p style={{ margin: 0 }}>
-                <strong>Location:</strong> {selectedMatch?.jobs?.location ?? "Not specified"}
-              </p>
-              <p style={{ margin: 0 }}>
-                <strong>Posted At:</strong> {formatDateTime(selectedMatch?.jobs?.posted_at)}
-              </p>
-              <p style={{ margin: 0 }}>
-                <strong>Match Score:</strong> {selectedScore != null ? `${Math.round(selectedScore)}/100` : "N/A"}
-              </p>
-              <p style={{ margin: 0 }}>
-                <strong>Apply Link:</strong>{" "}
-                {selectedMatch?.jobs?.apply_url ? (
-                  <a href={selectedMatch.jobs.apply_url} target="_blank" rel="noreferrer">
-                    Open job
-                  </a>
-                ) : (
-                  "Not available"
-                )}
-              </p>
+            <div className="grid" style={{ marginBottom: 16 }}>
+              <article className="card">
+                <p className="muted" style={{ margin: 0 }}>Role</p>
+                <p style={{ margin: "4px 0 0", fontWeight: 600 }}>{selected.job_title ?? selectedMatch?.jobs?.title ?? "Unknown role"}</p>
+              </article>
+              <article className="card text-[14px]">
+                <p className="muted" style={{ margin: 0 }}>Company</p>
+                <p style={{ margin: "0", fontWeight: 600 }}>{selected.company_name ?? "Unknown company"}</p>
+              </article>
+              <article className="card">
+                <p className="muted" style={{ margin: 0 }}>Date</p>
+                <p style={{ margin: "0", fontWeight: 600 }}>{formatDateTime(selectedMatch?.jobs?.posted_at)}</p>
+              </article>
+              <article className="card">
+                <p className="muted" style={{ margin: 0 }}>Apply Link</p>
+                <p style={{ margin: "4px 0 0", fontWeight: 600 }}>
+                  {selectedMatch?.jobs?.apply_url ? (
+                    <a href={selectedMatch.jobs.apply_url} target="_blank" rel="noreferrer">
+                      Open job
+                    </a>
+                  ) : (
+                    "Not available"
+                  )}
+                </p>
+              </article>
+              <article className="card">
+                <p className="muted" style={{ margin: 0 }}>Match Score</p>
+                <p style={{ margin: "4px 0 0" }}>
+                  <span className={`badge ${getScoreMeta(Number(selectedScore ?? 0)).tone}`}>
+                    {getScoreMeta(Number(selectedScore ?? 0)).label} {selectedScore != null ? `${Math.round(selectedScore)}%` : "N/A"}
+                  </span>
+                </p>
+              </article>
             </div>
 
-            <h4 style={{ marginTop: 0 }}>Score Breakdown</h4>
-            <table className="table" style={{ marginBottom: 14 }}>
-              <thead>
-                <tr>
-                  <th>Metric</th>
-                  <th>Score</th>
-                </tr>
-              </thead>
-              <tbody>
-                {getBreakdown(selectedMatch).map((row) => (
-                  <tr key={row.metric}>
-                    <td>{row.metric}</td>
-                    <td>{row.score != null ? `${row.score}/${row.max}` : "N/A"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h3 style={{ marginTop: 0, marginBottom: 10, marginLeft: 12 }}>Score Breakdown</h3>
+            <div className="grid form-grid-2" style={{ marginBottom: 16 }}>
+              {getBreakdown(selectedMatch).map((row) => (
+                <article className="card" key={row.metric}>
+                  <p className="muted" style={{ margin: 0 }}>{row.metric}</p>
+                  <p style={{ margin: "4px 0 0", fontWeight: 700 }}>{row.score != null ? `${row.score}/${row.max}` : "N/A"}</p>
+                </article>
+              ))}
+            </div>
 
-            <h4 style={{ marginTop: 0 }}>Why This Matched</h4>
-            <p style={{ margin: 0, color: "#525866" }}>
+            <h4 style={{ marginTop: 0, marginLeft: 12 }}>Why This Matched</h4>
+            <p className="muted" style={{ margin: 0, marginLeft: 12, lineHeight: 1.5 }}>
               {selectedMatch?.explanation ?? "Explanation is not available yet for this notification."}
             </p>
           </div>

@@ -33,16 +33,16 @@ export function NotificationPreferences({ profile }: NotificationPreferencesProp
     <section className="card mt-16">
       <h3>Minimum Match Score: {score}</h3>
       <p className="muted">Only jobs scoring above this threshold will generate email notifications.</p>
-      <p className="muted" style={{ marginTop: 0 }}>Minimum match score cannot be set below 5.</p>
+      <p className="muted mt-0">Minimum match score cannot be set below 5.</p>
       <input
         type="range"
         min={MIN_NOTIFICATION_SCORE}
         max={100}
         value={score}
         onChange={(event) => setScore(Math.max(Number(event.target.value), MIN_NOTIFICATION_SCORE))}
-        style={{ width: "100%" }}
+        className="w-full"
       />
-      <div className="actions-row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
+      <div className="actions-row mt-3 justify-end">
         <button className="btn btn-primary" type="button" onClick={saveThreshold} disabled={isSaving}>
           {isSaving ? "Saving..." : "Save Threshold"}
         </button>

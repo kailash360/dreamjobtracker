@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { CheckCircle2, PlusCircle } from "lucide-react";
 import type { CompanyRow } from "@/types/db";
 
 type SubscriptionManagerProps = {
@@ -23,10 +24,12 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
   const [allCompanies] = useState<CompanyRow[]>(initialAllCompanies);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<CompanyRow[]>([]);
+  const [showSearchResults, setShowSearchResults] = useState(false);
   const [trackedSearchQuery, setTrackedSearchQuery] = useState("");
   const [allSearchQuery, setAllSearchQuery] = useState("");
   const [isSearching, setIsSearching] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [pendingCompanyId, setPendingCompanyId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<"track" | "untrack" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const trackedIds = useMemo(() => new Set(trackedCompanies.map((company) => company.id)), [trackedCompanies]);
@@ -40,10 +43,13 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
     if (!query) return allCompanies;
     return allCompanies.filter((company) => company.name.toLowerCase().includes(query));
   }, [allCompanies, allSearchQuery]);
+  const popularCompanies = useMemo(() => filteredAllCompanies.slice(0, 8), [filteredAllCompanies]);
+  const recentCompanies = useMemo(() => [...filteredAllCompanies].slice(-8).reverse(), [filteredAllCompanies]);
 
   async function handleSearch() {
     setError(null);
     setIsSearching(true);
+    setShowSearchResults(true);
     try {
       const response = await fetch(`/api/company/search?q=${encodeURIComponent(searchQuery.trim())}`);
       const payload = (await response.json()) as CompanySearchResponse;
@@ -59,9 +65,18 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
     }
   }
 
+  function clearSearch() {
+    setSearchQuery("");
+    setSearchResults([]);
+    setShowSearchResults(false);
+    setError(null);
+    setIsSearching(false);
+  }
+
   async function subscribe(company: CompanyRow) {
     setError(null);
-    setIsSaving(true);
+    setPendingCompanyId(company.id);
+    setPendingAction("track");
     try {
       const response = await fetch("/api/company/follow", {
         method: "POST",
@@ -80,13 +95,15 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to subscribe.");
     } finally {
-      setIsSaving(false);
+      setPendingCompanyId(null);
+      setPendingAction(null);
     }
   }
 
   async function unsubscribe(companyId: string) {
     setError(null);
-    setIsSaving(true);
+    setPendingCompanyId(companyId);
+    setPendingAction("untrack");
     try {
       const response = await fetch("/api/company/unfollow", {
         method: "POST",
@@ -102,181 +119,188 @@ export function SubscriptionManager({ initialTrackedCompanies, initialAllCompani
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Unable to unsubscribe.");
     } finally {
-      setIsSaving(false);
+      setPendingCompanyId(null);
+      setPendingAction(null);
     }
+  }
+
+  function renderCompanyCards(title: string, companies: CompanyRow[]) {
+    return (
+      <section className="card mt-16">
+        <h3>{title}</h3>
+        {companies.length === 0 ? (
+          <p className="muted">No companies found for this section.</p>
+        ) : (
+          <div className="company-card-grid">
+            {companies.map((company) => {
+              const isTracked = trackedIds.has(company.id);
+              const isPending = pendingCompanyId === company.id;
+              const isUnavailable = !company.is_active && !isTracked;
+              return (
+                <article key={`${title}-${company.id}`} className="card company-card top-match-card">
+                  <p className="m-0 font-semibold">{company.name}</p>
+                  <button
+                    className={`btn ${isTracked ? "btn-secondary" : "btn-track-untracked"}`}
+                    type="button"
+                    onClick={() => (isTracked ? unsubscribe(company.id) : subscribe(company))}
+                    disabled={isPending || isUnavailable}
+                  >
+                    {isPending ? <span className="spinner" aria-hidden /> : null}
+                    {!isPending && isTracked ? <CheckCircle2 size={15} aria-hidden /> : null}
+                    {!isPending && !isTracked && !isUnavailable ? <PlusCircle size={15} aria-hidden /> : null}
+                    {isPending
+                      ? pendingAction === "track"
+                        ? "Tracking..."
+                        : "Updating..."
+                      : isTracked
+                        ? "Tracked"
+                        : isUnavailable
+                          ? "Unavailable"
+                          : "Track"}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    );
   }
 
   return (
     <>
       <section className="card">
-        <h3 style={{ marginTop: 0 }}>Find and Subscribe</h3>
-        <div className="grid" style={{ gridTemplateColumns: "1fr auto" }}>
-          <input
-            className="input"
-            placeholder="Search companies by name"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-          />
-          <button className="btn btn-primary" type="button" onClick={handleSearch} disabled={isSearching}>
-            {isSearching ? "Searching..." : "Search"}
+        <h3 className="mt-0">Find Companies</h3>
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <input
+              className="input company-search-input w-full pr-12"
+              placeholder="Search companies by name"
+              value={searchQuery}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setSearchQuery(nextValue);
+                if (!nextValue.trim()) {
+                  setSearchResults([]);
+                  setShowSearchResults(false);
+                  setError(null);
+                }
+              }}
+            />
+          </div>
+          <button
+            className="btn btn-track-untracked company-search-btn w-auto whitespace-nowrap px-4"
+            style={{ marginLeft: 8 }}
+            type="button"
+            onClick={handleSearch}
+            disabled={isSearching}
+          >
+            Search
           </button>
         </div>
         {error ? <p className="badge badge-red">{error}</p> : null}
-        {searchResults.length > 0 ? (
-          <div className="table-wrap" style={{ marginTop: 12 }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Provider</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {searchResults.map((company) => {
+        {showSearchResults ? (
+          isSearching ? (
+            <div className="mt-16">
+              <h3>Search Results</h3>
+              <div className="grid place-items-center py-6">
+                <span className="spinner" aria-hidden />
+                <p className="muted m-0 mt-2">Loading results...</p>
+              </div>
+            </div>
+          ) : searchResults.length > 0 ? (
+            <div className="mt-16">
+              <h3>Search Results</h3>
+              <div className="company-card-grid">
+                {searchResults.slice(0, 6).map((company) => {
                   const isTracked = trackedIds.has(company.id);
+                  const isPending = pendingCompanyId === company.id;
+                  const isUnavailable = !company.is_active && !isTracked;
                   return (
-                    <tr key={company.id}>
-                      <td>{company.name}</td>
-                      <td>{company.ats_provider}</td>
-                      <td>
-                        {isTracked ? (
-                          <button className="btn btn-secondary" type="button" onClick={() => unsubscribe(company.id)} disabled={isSaving}>
-                            Unsubscribe
-                          </button>
-                        ) : (
-                          <button
-                            className="btn btn-primary"
-                            type="button"
-                            onClick={() => subscribe(company)}
-                            disabled={isSaving || !company.is_active}
-                          >
-                            {company.is_active ? "Subscribe" : "Unavailable"}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+                    <article key={`search-${company.id}`} className="card company-card top-match-card">
+                      <p className="m-0 font-semibold">{company.name}</p>
+                      <button
+                        className={`btn ${isTracked ? "btn-secondary" : "btn-track-untracked"}`}
+                        type="button"
+                        onClick={() => (isTracked ? unsubscribe(company.id) : subscribe(company))}
+                        disabled={isPending || isUnavailable}
+                      >
+                        {isPending ? <span className="spinner" aria-hidden /> : null}
+                        {!isPending && isTracked ? <CheckCircle2 size={15} aria-hidden /> : null}
+                        {!isPending && !isTracked && !isUnavailable ? <PlusCircle size={15} aria-hidden /> : null}
+                        {isPending
+                          ? pendingAction === "track"
+                            ? "Tracking..."
+                            : "Updating..."
+                          : isTracked
+                            ? "Tracked"
+                            : isUnavailable
+                              ? "Unavailable"
+                              : "Track"}
+                      </button>
+                    </article>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-16">
+              <h3>Search Results</h3>
+              <p className="muted">No companies found for your search.</p>
+            </div>
+          )
         ) : null}
       </section>
 
-      <section className="card" style={{ marginTop: 16 }}>
-        <details open>
-          <summary style={{ cursor: "pointer", fontWeight: 600 }}>
-            Subscribed Companies ({trackedCompanies.length})
-          </summary>
-          <p className="muted" style={{ marginTop: 10 }}>
-            Companies you are currently subscribed to.
-          </p>
-          <input
-            className="input"
-            placeholder="Search subscribed companies"
-            value={trackedSearchQuery}
-            onChange={(event) => setTrackedSearchQuery(event.target.value)}
-            style={{ marginTop: 10, marginBottom: 10 }}
-          />
-          {trackedCompanies.length === 0 ? (
-            <p className="muted" style={{ marginTop: 10 }}>
-              No subscriptions yet. Search above and subscribe to get updates.
-            </p>
-          ) : filteredTrackedCompanies.length === 0 ? (
-            <p className="muted" style={{ marginTop: 10 }}>
-              No subscribed companies match your search.
-            </p>
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Provider</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredTrackedCompanies.map((company) => (
-                    <tr key={`tracked-${company.id}`}>
-                      <td>{company.name}</td>
-                      <td>{company.ats_provider}</td>
-                      <td>
-                        <button className="btn btn-secondary" type="button" onClick={() => unsubscribe(company.id)} disabled={isSaving}>
-                          Unsubscribe
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </details>
-      </section>
+      {renderCompanyCards("Your Companies", filteredTrackedCompanies)}
+      {renderCompanyCards("Most Popular", popularCompanies)}
+      {renderCompanyCards("Recently Added", recentCompanies)}
 
-      <section className="card" style={{ marginTop: 16 }}>
-        <details>
-          <summary style={{ cursor: "pointer", fontWeight: 600 }}>
-            All Available Companies ({allCompanies.length})
-          </summary>
-          <p className="muted" style={{ marginTop: 10 }}>
-            Browse all companies in the database and subscribe quickly.
-          </p>
-          <input
-            className="input"
-            placeholder="Search all companies"
-            value={allSearchQuery}
-            onChange={(event) => setAllSearchQuery(event.target.value)}
-            style={{ marginTop: 10, marginBottom: 10 }}
-          />
-          {allCompanies.length === 0 ? (
-            <p className="muted">No companies available in database.</p>
-          ) : filteredAllCompanies.length === 0 ? (
-            <p className="muted">No companies match your search.</p>
+      <section className="card mt-16">
+        <h3>All Companies</h3>
+        <input
+          className="input company-search-input"
+          placeholder="Search all companies"
+          value={allSearchQuery}
+          onChange={(event) => setAllSearchQuery(event.target.value)}
+        />
+        <div className="mt-16">
+          {filteredAllCompanies.length === 0 ? (
+            <p className="muted">No companies found for this section.</p>
           ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Provider</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredAllCompanies.map((company) => {
-                    const isTracked = trackedIds.has(company.id);
-                    const isActive = company.is_active;
-                    return (
-                      <tr key={`all-${company.id}`}>
-                        <td>{company.name}</td>
-                        <td>{company.ats_provider}</td>
-                        <td>
-                          {isTracked ? (
-                            <button className="btn btn-secondary" type="button" onClick={() => unsubscribe(company.id)} disabled={isSaving}>
-                              Unsubscribe
-                            </button>
-                          ) : (
-                            <button
-                              className="btn btn-primary"
-                              type="button"
-                              onClick={() => subscribe(company)}
-                              disabled={isSaving || !isActive}
-                            >
-                              {isActive ? "Subscribe" : "Unavailable"}
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="company-card-grid">
+              {filteredAllCompanies.map((company) => {
+                const isTracked = trackedIds.has(company.id);
+                const isPending = pendingCompanyId === company.id;
+                const isUnavailable = !company.is_active && !isTracked;
+                return (
+                  <article key={`browse-${company.id}`} className="card company-card top-match-card">
+                    <p className="m-0 font-semibold">{company.name}</p>
+                    <button
+                      className={`btn ${isTracked ? "btn-secondary" : "btn-track-untracked"}`}
+                      type="button"
+                      onClick={() => (isTracked ? unsubscribe(company.id) : subscribe(company))}
+                      disabled={isPending || isUnavailable}
+                    >
+                      {isPending ? <span className="spinner" aria-hidden /> : null}
+                      {!isPending && isTracked ? <CheckCircle2 size={15} aria-hidden /> : null}
+                      {!isPending && !isTracked && !isUnavailable ? <PlusCircle size={15} aria-hidden /> : null}
+                      {isPending
+                        ? pendingAction === "track"
+                          ? "Tracking..."
+                          : "Updating..."
+                        : isTracked
+                          ? "Tracked"
+                          : isUnavailable
+                            ? "Unavailable"
+                            : "Track"}
+                    </button>
+                  </article>
+                );
+              })}
             </div>
           )}
-        </details>
+        </div>
       </section>
     </>
   );

@@ -99,7 +99,7 @@ export default async function AdminPage() {
       <section className="card mt-16">
         <h3>Add Company</h3>
         <p className="muted">Add a company source for job ingestion.</p>
-        <form action={createCompanyFromAdmin} className="form-grid" style={{ maxWidth: 520 }}>
+        <form action={createCompanyFromAdmin} className="form-grid max-w-[520px]">
           <label htmlFor="companyName">Company Name</label>
           <input id="companyName" className="input" name="name" type="text" required placeholder="e.g. Precisely" />
           <label htmlFor="companyCareerUrl">Career Site URL</label>
@@ -121,7 +121,7 @@ export default async function AdminPage() {
           </select>
           <label htmlFor="companySyncInterval">Sync Interval (minutes)</label>
           <input id="companySyncInterval" className="input" name="syncIntervalMinutes" type="number" min={1} defaultValue={15} required />
-          <label htmlFor="companyAdapterKey" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <label htmlFor="companyAdapterKey" className="flex items-center gap-1.5">
             <span>Custom Adapter Key (optional)</span>
             <span className="tooltip">
               <button type="button" className="tooltip-trigger" aria-label="What is custom adapter key?">
@@ -134,7 +134,7 @@ export default async function AdminPage() {
             </span>
           </label>
           <input id="companyAdapterKey" className="input" name="adapterKey" type="text" placeholder="e.g. uber, google, microsoft" />
-          <p className="muted" style={{ marginTop: 0 }}>
+          <p className="muted mt-0">
             For custom providers, set adapter key so ingestion selects the correct parser.
           </p>
           <SubmitButton pendingLabel="Adding company...">Add Company</SubmitButton>
@@ -152,7 +152,7 @@ export default async function AdminPage() {
           <Link href="/admin/jobs">Open Jobs Debug</Link>
         </div>
       </section>
-      <p style={{ marginTop: 12 }}>
+      <p className="mt-3">
         <span className="badge badge-dev">Under Development: user/company management tables, plan CRUD, and advanced charts</span>
       </p>
     </>

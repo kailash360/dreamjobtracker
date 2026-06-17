@@ -28,6 +28,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const step = isUploading ? 2 : resumeUrl ? 4 : 1;
 
   function openFileDialog() {
     fileInputRef.current?.click();
@@ -89,12 +90,24 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
   }
 
   return (
-    <div className="grid">
+    <div className="grid gap-3">
+      <div className="grid gap-2 md:grid-cols-4">
+        {[
+          { id: 1, label: "Upload" },
+          { id: 2, label: "Parsing" },
+          { id: 3, label: "Review" },
+          { id: 4, label: "Save" },
+        ].map((item) => (
+          <div key={item.id} className={`rounded-xl border px-3 py-2 text-sm ${step >= item.id ? "border-blue-500 bg-blue-50 text-blue-700" : "border-border text-muted"}`}>
+            {item.id}. {item.label}
+          </div>
+        ))}
+      </div>
       <input
         ref={fileInputRef}
         type="file"
         accept="application/pdf,.pdf"
-        style={{ display: "none" }}
+        className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0];
           if (file) {
@@ -106,7 +119,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
       <div
         role="button"
         tabIndex={0}
-        className={`card ${isDragging ? "dropzone-active" : "dropzone"}`}
+        className={`card ${isDragging ? "dropzone-active" : "dropzone"} cursor-pointer`}
         onClick={openFileDialog}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -127,19 +140,18 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
             uploadFile(file);
           }
         }}
-        style={{ cursor: "pointer" }}
       >
-        <h3 style={{ marginTop: 0 }}>Drag & drop your PDF resume</h3>
+        <h3 className="mt-0">Drag & drop your PDF resume</h3>
         <p className="muted">Upload starts automatically as soon as a PDF is dropped.</p>
       </div>
 
       {isUploading ? (
         <div className="card">
-          <p className="muted" style={{ marginTop: 0 }}>Uploading...</p>
+          <p className="muted mt-0">Uploading and parsing resume...</p>
           <div className="progress-track">
             <div className="progress-fill" style={{ width: `${progress}%` }} />
           </div>
-          <p className="muted" style={{ marginBottom: 0 }}>{progress}%</p>
+          <p className="muted mb-0">{progress}%</p>
         </div>
       ) : null}
 
@@ -160,7 +172,7 @@ export function ResumeUploader({ initialResumeUrl = null, initialLastUploadedAt 
           </a>
         ) : null}
       </div>
-      <p className="muted" style={{ margin: 0 }}>
+      <p className="muted m-0">
         Last uploaded at: {formatUploadedAt(lastUploadedAt)}
       </p>
     </div>

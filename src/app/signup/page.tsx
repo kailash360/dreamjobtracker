@@ -21,7 +21,7 @@ export default async function SignupPage({ searchParams }: SignupPageProps) {
         {params.success ? <p className="badge badge-green">{params.success}</p> : null}
 
         <SignupOtpForm />
-        <p className="muted" style={{ marginTop: 10 }}>
+        <p className="muted mt-3">
           Already have an account? <Link href="/login">Log in</Link>
         </p>
       </section>
