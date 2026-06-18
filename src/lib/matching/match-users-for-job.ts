@@ -6,12 +6,29 @@ import { candidateProfileSchema, normalizedJobSchema, resumeSchema } from "@/lib
 import { writeSystemLog } from "@/lib/db/repositories/ai-repo";
 import { tasks } from "@trigger.dev/sdk";
 import { FASTEMBED_DIMENSION } from "@/lib/embeddings/EmbeddingService";
+import { classifyRoleTitle, hasEngineeringNegativeKeyword } from "@/lib/roles/RoleClassifier";
 
 type MatchingResult = {
   processedUsers: number;
   matchesCreated: number;
   notificationsQueued: number;
 };
+
+function normalizeFamily(value: string) {
+  return value.trim().toLowerCase();
+}
+
+function isEngineeringFamily(family: string) {
+  return (
+    family.includes("engineering") ||
+    family === "machine_learning" ||
+    family === "data_engineering" ||
+    family === "devops" ||
+    family === "sre" ||
+    family === "security" ||
+    family === "qa"
+  );
+}
 
 function parseEmbedding(value: unknown): number[] {
   const normalizeLength = (vector: number[]) => {
@@ -177,7 +194,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
   try {
   const { data: jobRow, error: jobError } = await db
     .from("jobs")
-    .select("id,company_id,title,apply_url,location,normalized_json")
+    .select("id,company_id,title,apply_url,location,normalized_json,role_family,role_subfamily")
     .eq("id", jobId)
     .maybeSingle();
   if (jobError) throw jobError;
@@ -193,6 +210,8 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
   if (jobEmbeddingError) throw jobEmbeddingError;
 
   const normalizedJob = normalizedJobSchema.parse(jobRow.normalized_json ?? {});
+  const inferredJobRole = classifyRoleTitle(normalizedJob.role || normalizedJob.title || jobRow.title || "");
+  const jobRoleFamily = normalizeFamily(jobRow.role_family || normalizedJob.role_family || inferredJobRole.roleFamily);
   const jobEmbedding = parseEmbedding(jobEmbeddingRow?.embedding);
   const candidateUserIds = await retriever.getCandidates(jobRow.company_id);
 
@@ -206,7 +225,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
     const [{ data: profileRow }, { data: profileEmbeddingRow }, { data: userRow }] = await Promise.all([
       db
         .from("profiles")
-        .select("resume_json,candidate_profile_json,current_role,years_of_experience,skills,preferred_roles,preferred_locations,minimum_notification_score")
+        .select("resume_json,candidate_profile_json,current_role,current_role_family,years_of_experience,skills,preferred_roles,preferred_role_families,preferred_locations,minimum_notification_score")
         .eq("user_id", userId)
         .maybeSingle(),
       db.from("profile_embeddings").select("embedding,source_text").eq("user_id", userId).maybeSingle(),
@@ -219,6 +238,67 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
 
     const resume = resumeSchema.parse(profileRow.resume_json);
     const candidateProfile = candidateProfileSchema.parse((profileRow.candidate_profile_json ?? {}) as Record<string, unknown>);
+
+    const inferredCandidateRole = classifyRoleTitle(
+      candidateProfile.current_role || profileRow?.current_role || resume.current_role || "",
+    );
+    const preferredRoleFamiliesRaw = dedupeNonEmpty([
+      ...(profileRow?.preferred_role_families ?? []),
+      ...(candidateProfile.preferred_role_families ?? []),
+      profileRow?.current_role_family ?? "",
+      candidateProfile.current_role_family ?? "",
+      inferredCandidateRole.roleFamily,
+    ]);
+    const preferredRoleFamilies = preferredRoleFamiliesRaw.map(normalizeFamily);
+    const roleFamilyAllowed =
+      preferredRoleFamilies.length === 0 || preferredRoleFamilies.includes(jobRoleFamily);
+    const candidateHasEngineeringPreference = preferredRoleFamilies.some((family) => isEngineeringFamily(family));
+    const negativeKeywordBlocked =
+      candidateHasEngineeringPreference &&
+      hasEngineeringNegativeKeyword(normalizedJob.role || normalizedJob.title || jobRow.title || "");
+    if (!roleFamilyAllowed || negativeKeywordBlocked) {
+      const rejectionReason = negativeKeywordBlocked ? "NEGATIVE_KEYWORD_MATCH" : "ROLE_FAMILY_MISMATCH";
+      await upsertMatch({
+        user_id: userId,
+        job_id: jobId,
+        score: 0,
+        match_score: 0,
+        role_match: 0,
+        skill_match: 0,
+        experience_match: 0,
+        location_match: 0,
+        embedding_similarity: 0,
+        semantic_similarity: 0,
+        skill_score: 0,
+        role_score: 0,
+        experience_score: 0,
+        location_score: 0,
+        reasons: {
+          roleFamily: jobRoleFamily,
+          preferredRoleFamilies,
+          rejected: true,
+        },
+        explanation: rejectionReason,
+        notification_sent: false,
+        notification_threshold: profileRow?.minimum_notification_score ?? 70,
+        email_sent: false,
+        score_breakdown: {
+          skillScore: 0,
+          roleScore: 0,
+          experienceScore: 0,
+          locationScore: 0,
+          semanticScore: 0,
+        },
+        match_rejection_reason: rejectionReason,
+      });
+      await writeSystemLog(
+        "role_family_rejected",
+        { jobId, userId, jobRoleFamily, preferredRoleFamilies, rejectionReason },
+        "job",
+        jobId,
+      );
+      continue;
+    }
     const resumeEmbedding = parseEmbedding(profileEmbeddingRow.embedding);
     const canUseSemanticScore =
       hasEnoughSemanticSignal(profileEmbeddingRow.source_text, resumeEmbedding) && jobEmbedding.length > 0;
@@ -309,6 +389,7 @@ export async function matchUsersForJob(jobId: string): Promise<MatchingResult> {
         locationScore,
         semanticScore,
       },
+      match_rejection_reason: null,
     });
     matchesCreated += 1;
 

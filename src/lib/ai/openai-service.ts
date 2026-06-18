@@ -9,6 +9,7 @@ import {
   resumeSchema,
 } from "./schemas";
 import { getRuntimeConfig } from "@/lib/runtime/config";
+import { classifyRoleTitle } from "@/lib/roles/RoleClassifier";
 
 type NormalizeQueueItem = {
   text: string;
@@ -200,6 +201,7 @@ function heuristicParseResume(text: string): ResumeJson {
   ];
   const currentRole =
     lines.find((line) => roleHints.some((roleHint) => line.toLowerCase().includes(roleHint))) ?? "";
+  const currentRoleClassification = classifyRoleTitle(currentRole);
 
   const companyHints = ["amazon", "servicenow", "goldman sachs", "microsoft", "google", "meta"];
   const companies = companyHints.filter((company) => lowered.includes(company));
@@ -254,6 +256,7 @@ function heuristicParseResume(text: string): ResumeJson {
 
   return resumeSchema.parse({
     current_role: currentRole,
+    current_role_family: currentRoleClassification.roleFamily,
     years_of_experience: yearsOfExperience,
     skills: matchedSkills,
     technologies: matchedSkills,
@@ -347,6 +350,7 @@ function heuristicNormalizeJob(description: string): NormalizedJobJson {
 
   const fallbackTitle = lines.find((line) => line.length > 0 && line.length <= 120) ?? "";
   const titleLine = pickTitleFromPatterns() || pickTitleFromLines() || fallbackTitle || compact.slice(0, 80);
+  const roleClassification = classifyRoleTitle(titleLine);
 
   const knownSkills = [
     "java",
@@ -401,6 +405,8 @@ function heuristicNormalizeJob(description: string): NormalizedJobJson {
   return normalizedJobSchema.parse({
     title: titleLine.slice(0, 120),
     role: titleLine.slice(0, 120),
+    role_family: roleClassification.roleFamily,
+    role_subfamily: roleClassification.roleSubfamily ?? "",
     department: "",
     location,
     seniority,

@@ -40,6 +40,28 @@ const fallbackWorkModes: Option[] = [
   { key: "onsite", label: "On-site" },
 ];
 
+const fallbackRoleFamilies: Option[] = [
+  { key: "backend_engineering", label: "Backend Engineering" },
+  { key: "frontend_engineering", label: "Frontend Engineering" },
+  { key: "fullstack_engineering", label: "Fullstack Engineering" },
+  { key: "software_engineering", label: "Software Engineering" },
+  { key: "data_engineering", label: "Data Engineering" },
+  { key: "machine_learning", label: "Machine Learning" },
+  { key: "devops", label: "DevOps" },
+  { key: "sre", label: "SRE" },
+  { key: "security", label: "Security" },
+  { key: "qa", label: "QA" },
+  { key: "product_management", label: "Product Management" },
+  { key: "design", label: "Design" },
+  { key: "sales", label: "Sales" },
+  { key: "marketing", label: "Marketing" },
+  { key: "customer_support", label: "Customer Support" },
+  { key: "operations", label: "Operations" },
+  { key: "finance", label: "Finance" },
+  { key: "human_resources", label: "Human Resources" },
+  { key: "legal", label: "Legal" },
+];
+
 export async function getProfileOptionSets() {
   const db = getDbClient();
   if (!db) {
@@ -47,6 +69,7 @@ export async function getProfileOptionSets() {
       roles: fallbackRoles,
       locations: fallbackLocations,
       workModes: fallbackWorkModes,
+      roleFamilies: fallbackRoleFamilies,
     };
   }
 
@@ -69,5 +92,6 @@ export async function getProfileOptionSets() {
     roles: (rolesResult.data as Option[] | null) ?? fallbackRoles,
     locations: ensuredLocations,
     workModes: (workModesResult.data as Option[] | null) ?? fallbackWorkModes,
+    roleFamilies: fallbackRoleFamilies,
   };
 }

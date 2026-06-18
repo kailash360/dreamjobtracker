@@ -5,11 +5,13 @@ export interface ProfileRow {
   user_id: string;
   full_name: string | null;
   current_role: string | null;
+  current_role_family?: string | null;
   years_of_experience: number | null;
   preferred_roles: string[];
   preferred_locations: string[];
   preferred_job_types: string[];
   preferred_work_modes: string[];
+  preferred_role_families?: string[];
   minimum_notification_score: number;
   embedding_status: string;
   embedding_updated_at: string | null;
@@ -43,6 +45,8 @@ export interface JobRow {
   id: string;
   company_id: string;
   title: string;
+  role_family?: string | null;
+  role_subfamily?: string | null;
   location: string | null;
   description: string | null;
   raw_html?: string | null;
@@ -85,6 +89,7 @@ export interface JobMatchRow {
   notification_threshold?: number;
   email_sent?: boolean;
   score_breakdown?: Json;
+  match_rejection_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

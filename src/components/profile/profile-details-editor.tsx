@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { ProfileRow } from "@/types/db";
 import { MultiSelectDropdown } from "@/components/form/multi-select-dropdown";
+import { classifyRoleTitle, toRoleFamilyLabel } from "@/lib/roles/RoleClassifier";
 
 type Option = {
   key: string;
@@ -15,6 +17,7 @@ type ProfileDetailsEditorProps = {
     roles: Option[];
     locations: Option[];
     workModes: Option[];
+    roleFamilies?: Option[];
   };
   compact?: boolean;
 };
@@ -22,9 +25,11 @@ type ProfileDetailsEditorProps = {
 type EditState = {
   fullName: string;
   currentRole: string;
+  currentRoleFamily: string;
   yearsOfExperience: string;
   skills: string;
   preferredRoles: string[];
+  preferredRoleFamilies: string[];
   preferredJobTypes: string[];
   preferredLocations: string[];
   preferredWorkModes: string[];
@@ -39,12 +44,18 @@ const jobTypeOptions: Option[] = [
 ];
 
 function toEditState(profile: ProfileRow | null): EditState {
+  const inferredRoleFamily = classifyRoleTitle(profile?.current_role ?? "").roleFamily;
   return {
     fullName: profile?.full_name ?? "",
     currentRole: profile?.current_role ?? "",
+    currentRoleFamily: profile?.current_role_family ?? inferredRoleFamily,
     yearsOfExperience: profile?.years_of_experience != null ? String(profile.years_of_experience) : "",
     skills: (profile?.skills ?? []).join(", "),
     preferredRoles: profile?.preferred_roles ?? [],
+    preferredRoleFamilies:
+      profile?.preferred_role_families && profile.preferred_role_families.length > 0
+        ? profile.preferred_role_families
+        : [profile?.current_role_family ?? inferredRoleFamily],
     preferredJobTypes: profile?.preferred_job_types ?? [],
     preferredLocations: profile?.preferred_locations ?? [],
     preferredWorkModes: profile?.preferred_work_modes ?? [],
@@ -52,11 +63,16 @@ function toEditState(profile: ProfileRow | null): EditState {
 }
 
 export function ProfileDetailsEditor({ initialProfile, optionSets, compact = false }: ProfileDetailsEditorProps) {
+  const router = useRouter();
   const [profile, setProfile] = useState<ProfileRow | null>(initialProfile);
   const [isOpen, setIsOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditState>(() => toEditState(initialProfile));
+  const roleFamilyOptions =
+    optionSets.roleFamilies && optionSets.roleFamilies.length > 0
+      ? optionSets.roleFamilies
+      : [{ key: classifyRoleTitle(draft.currentRole).roleFamily, label: toRoleFamilyLabel(classifyRoleTitle(draft.currentRole).roleFamily) }];
 
   const skillsLabel = useMemo(() => profile?.skills?.join(", ") || "No skills added yet.", [profile?.skills]);
   const locationsLabel = useMemo(
@@ -91,12 +107,14 @@ export function ProfileDetailsEditor({ initialProfile, optionSets, compact = fal
       const payload = {
         fullName: draft.fullName.trim() || null,
         currentRole: draft.currentRole.trim() || null,
+        currentRoleFamily: draft.currentRoleFamily,
         yearsOfExperience: Number.isFinite(years) ? years : null,
         skills: draft.skills
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean),
         preferredRoles: draft.preferredRoles,
+        preferredRoleFamilies: draft.preferredRoleFamilies,
         preferredJobTypes: draft.preferredJobTypes,
         preferredLocations: draft.preferredLocations,
         preferredWorkModes: draft.preferredWorkModes,
@@ -115,6 +133,7 @@ export function ProfileDetailsEditor({ initialProfile, optionSets, compact = fal
 
       setProfile(result.profile);
       setIsOpen(false);
+      router.refresh();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Failed to update profile.");
     } finally {
@@ -204,6 +223,22 @@ export function ProfileDetailsEditor({ initialProfile, optionSets, compact = fal
                   </div>
 
                   <div className="profile-edit-field">
+                    <label className="profile-edit-label" htmlFor="profile-current-role-family">Current Role Family</label>
+                    <select
+                      id="profile-current-role-family"
+                      className="select"
+                      value={draft.currentRoleFamily}
+                      onChange={(event) => setDraft((previous) => ({ ...previous, currentRoleFamily: event.target.value }))}
+                    >
+                      {roleFamilyOptions.map((family) => (
+                        <option key={family.key} value={family.key}>
+                          {family.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="profile-edit-field">
                     <label className="profile-edit-label" htmlFor="profile-years">Years of Experience</label>
                     <input
                       id="profile-years"
@@ -238,6 +273,16 @@ export function ProfileDetailsEditor({ initialProfile, optionSets, compact = fal
                       options={optionSets.roles}
                       selectedValues={draft.preferredRoles}
                       onChange={(values) => setDraft((previous) => ({ ...previous, preferredRoles: values }))}
+                    />
+                  </div>
+
+                  <div className="profile-edit-field">
+                    <label className="profile-edit-label">Preferred Role Families</label>
+                    <MultiSelectDropdown
+                      placeholder="Select preferred role families"
+                      options={roleFamilyOptions}
+                      selectedValues={draft.preferredRoleFamilies}
+                      onChange={(values) => setDraft((previous) => ({ ...previous, preferredRoleFamilies: values }))}
                     />
                   </div>
 

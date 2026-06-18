@@ -4,10 +4,19 @@ import { getAuthContext } from "@/lib/auth/session";
 import { getProfileOptionSets } from "@/lib/db/repositories/options-repo";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { MultiSelectDropdown } from "@/components/form/multi-select-dropdown";
+import { classifyRoleTitle, toRoleFamilyLabel } from "@/lib/roles/RoleClassifier";
 
 export default async function CompleteProfilePage() {
   const { user, profile } = await getAuthContext();
   const optionSets = await getProfileOptionSets();
+  const inferredRoleFamily = classifyRoleTitle(profile?.current_role ?? "").roleFamily;
+  const currentRoleFamily = profile?.current_role_family ?? inferredRoleFamily;
+  const preferredRoleFamilies = profile?.preferred_role_families?.length
+    ? profile.preferred_role_families
+    : [currentRoleFamily];
+  const roleFamilyOptions = optionSets.roleFamilies?.length
+    ? optionSets.roleFamilies
+    : [{ key: inferredRoleFamily, label: toRoleFamilyLabel(inferredRoleFamily) }];
   if (!user) {
     redirect("/login?next=/complete-profile");
   }
@@ -63,6 +72,26 @@ export default async function CompleteProfilePage() {
           <p className="muted m-0 text-[11px] leading-tight" style={{ marginTop: -4 }}>
             Add as many relevant skills as possible for better matching results.
           </p>
+          <label htmlFor="currentRoleFamily">Current Role Family</label>
+          <select
+            id="currentRoleFamily"
+            className="select complete-profile-input complete-profile-native-select"
+            name="currentRoleFamily"
+            defaultValue={currentRoleFamily}
+          >
+            {roleFamilyOptions.map((family) => (
+              <option key={family.key} value={family.key}>
+                {family.label}
+              </option>
+            ))}
+          </select>
+          <label htmlFor="preferredRoleFamilies">Preferred Role Families</label>
+          <MultiSelectDropdown
+            name="preferredRoleFamilies"
+            placeholder="Select preferred role families"
+            options={roleFamilyOptions}
+            defaultValues={preferredRoleFamilies}
+          />
           <label htmlFor="preferredRoles">Preferred Roles</label>
           <MultiSelectDropdown
             name="preferredRoles"

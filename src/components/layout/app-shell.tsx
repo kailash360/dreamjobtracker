@@ -35,7 +35,7 @@ export function AppFrame({ userName, userEmail, isAdmin, children }: AppFramePro
   const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <div className="app-shell bg-background text-foreground">
+    <div className="app-shell bg-background text-foreground" style={{marginTop: "auto"}}>
       <aside className={`sidebar ${collapsed ? "sidebar-collapsed" : ""}`}>
         <div className="sidebar-inner">
           <div className="sidebar-header">

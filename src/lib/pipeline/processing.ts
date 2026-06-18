@@ -13,6 +13,7 @@ import {
   padEmbeddingToLegacyDimension,
 } from "@/lib/embeddings/EmbeddingService";
 import { logEmbeddingFailure, logParsingFailure, writeSystemLog } from "@/lib/db/repositories/ai-repo";
+import { classifyRoleTitle } from "@/lib/roles/RoleClassifier";
 
 export async function processResumeUpload(userId: string, file: File, resumeUrl?: string) {
   const text = await extractTextFromFile(file);
@@ -27,6 +28,8 @@ export async function processResumeUpload(userId: string, file: File, resumeUrl?
   }
 
   const profile = await upsertProfile({
+    current_role_family: classifyRoleTitle(parsed.current_role ?? "").roleFamily,
+    preferred_role_families: [classifyRoleTitle(parsed.current_role ?? "").roleFamily],
     user_id: userId,
     current_role: parsed.current_role ?? null,
     years_of_experience: parsed.years_of_experience ?? null,
@@ -111,20 +114,30 @@ export async function processJobNormalization(jobId: string, description: string
     await logParsingFailure("job", jobId, message);
     throw error;
   }
+  const normalizedClassification = classifyRoleTitle(normalized.role || normalized.title || description);
+  const enrichedNormalized = {
+    ...normalized,
+    role_family: normalized.role_family || normalizedClassification.roleFamily,
+    role_subfamily: normalized.role_subfamily || normalizedClassification.roleSubfamily || "",
+  };
   const embeddingInput = buildJobEmbeddingText({
-    role: normalized.role,
-    requiredSkills: normalized.required_skills,
-    preferredSkills: normalized.preferred_skills,
-    locations: normalized.locations,
+    role: enrichedNormalized.role,
+    requiredSkills: enrichedNormalized.required_skills,
+    preferredSkills: enrichedNormalized.preferred_skills,
+    locations: enrichedNormalized.locations,
     description,
   });
   const db = getDbClient();
 
   if (db) {
+    const roleFamily = enrichedNormalized.role_family;
+    const roleSubfamily = enrichedNormalized.role_subfamily || null;
     await db
       .from("jobs")
       .update({
-        normalized_json: normalized,
+        normalized_json: enrichedNormalized,
+        role_family: roleFamily,
+        role_subfamily: roleSubfamily,
         normalization_status: "completed",
         normalized_at: new Date().toISOString(),
       })
@@ -153,7 +166,7 @@ export async function processJobNormalization(jobId: string, description: string
     }
   }
 
-  return normalized;
+  return enrichedNormalized;
 }
 
 export async function createAndNormalizeJob(payload: {
@@ -185,7 +198,15 @@ export async function createAndNormalizeJob(payload: {
     await logParsingFailure("company", payload.companyId, message);
     throw error;
   }
+  const normalizedClassification = classifyRoleTitle(normalized.role || normalized.title || payload.title);
+  const enrichedNormalized = {
+    ...normalized,
+    role_family: normalized.role_family || normalizedClassification.roleFamily,
+    role_subfamily: normalized.role_subfamily || normalizedClassification.roleSubfamily || "",
+  };
   const job = await upsertJob({
+    role_family: enrichedNormalized.role_family,
+    role_subfamily: enrichedNormalized.role_subfamily || null,
     company_id: payload.companyId,
     title: payload.title,
     description: payload.description,
@@ -195,7 +216,7 @@ export async function createAndNormalizeJob(payload: {
     source_provider: payload.sourceProvider ?? null,
     external_job_id: payload.externalJobId ?? null,
     raw_json: (payload.rawJson ?? null) as Json,
-    normalized_json: normalized as Json,
+    normalized_json: enrichedNormalized as Json,
     normalization_status: "completed",
     embedding_status: "completed",
     normalized_at: new Date().toISOString(),
@@ -205,10 +226,10 @@ export async function createAndNormalizeJob(payload: {
   const db = getDbClient();
   if (db) {
     const embeddingInput = buildJobEmbeddingText({
-      role: normalized.role,
-      requiredSkills: normalized.required_skills,
-      preferredSkills: normalized.preferred_skills,
-      locations: normalized.locations,
+      role: enrichedNormalized.role,
+      requiredSkills: enrichedNormalized.required_skills,
+      preferredSkills: enrichedNormalized.preferred_skills,
+      locations: enrichedNormalized.locations,
       description: payload.description,
     });
     try {

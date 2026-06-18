@@ -2,6 +2,7 @@ import { getAuthContext } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ensurePublicUser } from "@/lib/db/repositories/user-repo";
 import { tasks } from "@trigger.dev/sdk";
+import { classifyRoleTitle } from "@/lib/roles/RoleClassifier";
 
 const MIN_NOTIFICATION_SCORE = 5;
 
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
     currentRole?: string;
     yearsOfExperience?: number;
     preferredRoles?: string[];
+    preferredRoleFamilies?: string[];
+    currentRoleFamily?: string;
     preferredWorkModes?: string[];
     preferredLocations?: string[];
     preferredJobTypes?: string[];
@@ -59,8 +62,16 @@ export async function POST(request: Request) {
         user_id: user.id,
         full_name: payload.fullName ?? existingProfile?.full_name ?? null,
         current_role: payload.currentRole ?? existingProfile?.current_role ?? null,
+        current_role_family:
+          payload.currentRoleFamily
+          ?? existingProfile?.current_role_family
+          ?? classifyRoleTitle(payload.currentRole ?? existingProfile?.current_role ?? "").roleFamily,
         years_of_experience: payload.yearsOfExperience ?? existingProfile?.years_of_experience ?? null,
         preferred_roles: payload.preferredRoles ?? existingProfile?.preferred_roles ?? [],
+        preferred_role_families:
+          payload.preferredRoleFamilies
+          ?? existingProfile?.preferred_role_families
+          ?? [classifyRoleTitle(payload.currentRole ?? existingProfile?.current_role ?? "").roleFamily],
         preferred_work_modes: payload.preferredWorkModes ?? existingProfile?.preferred_work_modes ?? [],
         preferred_locations: payload.preferredLocations ?? existingProfile?.preferred_locations ?? [],
         preferred_job_types: payload.preferredJobTypes ?? existingProfile?.preferred_job_types ?? [],

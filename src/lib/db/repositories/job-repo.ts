@@ -52,6 +52,8 @@ export async function upsertJob(job: Partial<JobRow> & { company_id: string; tit
       id: job.id ?? crypto.randomUUID(),
       company_id: job.company_id,
       title: job.title,
+      role_family: job.role_family ?? null,
+      role_subfamily: job.role_subfamily ?? null,
       location: job.location ?? null,
       description: job.description ?? null,
       apply_url: job.apply_url,
@@ -105,11 +107,13 @@ export async function listUserMatches(userId: string, minScore?: number) {
   if (!db) {
     return mockMatches
       .filter((row) => row.user_id === userId)
+      .filter((row) => !row.match_rejection_reason)
       .filter((row) => (minScore ? row.score >= minScore : true))
       .sort((a, b) => b.score - a.score);
   }
 
   let query = db.from("job_matches").select("*, jobs(*)").eq("user_id", userId).order("score", { ascending: false });
+  query = query.is("match_rejection_reason", null);
   if (minScore) query = query.gte("score", minScore);
   const { data, error } = await query;
   if (error) throw error;
@@ -121,6 +125,7 @@ export async function listTopUserMatches(userId: string, limit = 6) {
   if (!db) {
     return mockMatches
       .filter((row) => row.user_id === userId)
+      .filter((row) => !row.match_rejection_reason)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
   }
@@ -129,6 +134,7 @@ export async function listTopUserMatches(userId: string, limit = 6) {
     .from("job_matches")
     .select("*, jobs(*)")
     .eq("user_id", userId)
+    .is("match_rejection_reason", null)
     .order("score", { ascending: false })
     .limit(limit);
   if (error) throw error;
@@ -156,6 +162,7 @@ export async function listUserMatchesForJobs(userId: string, jobIds: string[]) {
   if (!db) {
     return mockMatches
       .filter((row) => row.user_id === userId)
+      .filter((row) => !row.match_rejection_reason)
       .filter((row) => jobIds.includes(row.job_id));
   }
 
@@ -165,6 +172,7 @@ export async function listUserMatchesForJobs(userId: string, jobIds: string[]) {
     .from("job_matches")
     .select("*, jobs(*)")
     .eq("user_id", userId)
+    .is("match_rejection_reason", null)
     .in("job_id", jobIds);
   if (error) throw error;
   return data ?? [];
@@ -222,6 +230,7 @@ export async function listNotificationsDetailed(userId: string, limit = 20): Pro
       .from("job_matches")
       .select("job_id,match_score,score")
       .eq("user_id", userId)
+      .is("match_rejection_reason", null)
       .in("job_id", jobIds);
     if (matchError) throw matchError;
     matchScoreByJobId = new Map(

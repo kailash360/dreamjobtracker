@@ -1,5 +1,6 @@
 import { computeMatchScore } from "@/lib/matching/score";
 import type { NormalizedJobJson, ResumeJson } from "@/lib/ai/schemas";
+import { classifyRoleTitle } from "@/lib/roles/RoleClassifier";
 
 function overlapCount(a: string[], b: string[]): number {
   const left = new Set(a.map((item) => item.toLowerCase()));
@@ -62,6 +63,17 @@ export function calculateMatch(
   job: NormalizedJobJson,
   embeddingSimilarity: number,
 ) {
+  const candidateFamilies = (resume as { preferred_role_families?: string[] }).preferred_role_families ?? [];
+  const inferredJobRoleFamily = classifyRoleTitle(job.role ?? job.title ?? "").roleFamily;
+  const jobRoleFamily = job.role_family || inferredJobRoleFamily;
+  if (candidateFamilies.length > 0 && !candidateFamilies.includes(jobRoleFamily)) {
+    return {
+      score: 0,
+      breakdown: { roleMatch: 0, skillMatch: 0, experienceMatch: 0, locationMatch: 0, embeddingSimilarity: 0 },
+      reasons: ["ROLE_FAMILY_MISMATCH"],
+    };
+  }
+
   const roleMatch = computeRoleBaselinePercent(resume.current_role ?? "", job.role ?? job.title ?? "");
   const requiredSkills = job.required_skills ?? [];
   const skillOverlap = overlapCount(resume.skills, requiredSkills);
