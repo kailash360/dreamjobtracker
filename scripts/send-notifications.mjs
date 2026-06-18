@@ -235,7 +235,7 @@ function buildMatchEmailHtml(input) {
       </tr>
       <tr>
         <td class="email-section" style="padding:0 24px 24px;">
-          <a class="email-cta" href="${escapeHtml(analysisUrl)}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:11px 16px;border-radius:10px;font-weight:600;font-size:14px;margin-right:8px;">View Analysis</a>
+          <a class="email-cta" href="${escapeHtml(analysisUrl)}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:11px 16px;border-radius:10px;font-weight:600;font-size:14px;margin-right:8px;margin-bottom:8px;">View Analysis</a>
           <a class="email-cta" href="${escapeHtml(applyUrl)}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:11px 16px;border-radius:10px;font-weight:600;font-size:14px;">View Job & Apply</a>
         </td>
       </tr>
