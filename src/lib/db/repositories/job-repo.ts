@@ -9,8 +9,10 @@ const mockSavedJobs: SavedJobRow[] = [];
 
 export interface JobFilters {
   company?: string | null;
+  companyIds?: string[] | null;
   location?: string | null;
   score?: number | null;
+  experience?: string | null;
   search?: string | null;
   limit?: number;
   offset?: number;
@@ -23,23 +25,71 @@ export interface NotificationListItem extends NotificationRow {
 }
 
 export async function listJobs(filters: JobFilters = {}): Promise<JobRow[]> {
+  const result = await listJobsPage(filters);
+  return result.jobs;
+}
+
+export async function listJobsPage(
+  filters: JobFilters = {},
+): Promise<{ jobs: JobRow[]; totalCount: number; hasMore: boolean }> {
   const db = getDbClient();
+  const limit = Math.max(1, filters.limit ?? 20);
+  const offset = Math.max(0, filters.offset ?? 0);
+  const companyIds = (filters.companyIds ?? []).filter(Boolean);
+
   if (!db) {
-    return mockJobs
+    const filtered = mockJobs
       .filter((job) => (filters.company ? job.company_id === filters.company : true))
+      .filter((job) => (companyIds.length > 0 ? companyIds.includes(job.company_id) : true))
       .filter((job) => (filters.location ? (job.location ?? "").includes(filters.location) : true))
-      .slice(filters.offset ?? 0, (filters.offset ?? 0) + (filters.limit ?? 20));
+      .filter((job) =>
+        filters.search
+          ? `${job.title} ${job.description ?? ""} ${job.location ?? ""}`.toLowerCase().includes(filters.search.toLowerCase())
+          : true,
+      );
+    const paginated = filtered.slice(offset, offset + limit);
+    return {
+      jobs: paginated,
+      totalCount: filtered.length,
+      hasMore: offset + paginated.length < filtered.length,
+    };
   }
 
-  let query = db.from("jobs").select("*").order("posted_at", { ascending: false });
+  let query = db
+    .from("jobs")
+    .select("*", { count: "exact" })
+    .order("posted_at", { ascending: false, nullsFirst: false })
+    .range(offset, offset + limit - 1);
   if (filters.company) query = query.eq("company_id", filters.company);
+  if (companyIds.length > 0) query = query.in("company_id", companyIds);
   if (filters.location) query = query.ilike("location", `%${filters.location}%`);
-  if (filters.search) query = query.or(`title.ilike.%${filters.search}%,description.ilike.%${filters.search}%`);
-  if (filters.limit) query = query.limit(filters.limit);
-  if (filters.offset) query = query.range(filters.offset, filters.offset + (filters.limit ?? 20) - 1);
-  const { data, error } = await query;
+  if (filters.search) {
+    const search = filters.search.replaceAll(",", " ").trim();
+    query = query.or(
+      `title.ilike.%${search}%,description.ilike.%${search}%,location.ilike.%${search}%,normalized_json->>skills.ilike.%${search}%,normalized_json->>technologies.ilike.%${search}%`,
+    );
+  }
+  if (filters.experience) {
+    const experienceHintByRange: Record<string, string> = {
+      "0-1": "1 year",
+      "1-3": "3 year",
+      "3-5": "5 year",
+      "5-8": "8 year",
+      "8+": "8+",
+    };
+    const hint = experienceHintByRange[filters.experience];
+    if (hint) query = query.ilike("description", `%${hint}%`);
+  }
+  if (filters.score != null) {
+    query = query.gte("normalized_json->>match_score", String(filters.score));
+  }
+  const { data, error, count } = await query;
   if (error) throw error;
-  return (data ?? []) as JobRow[];
+  return {
+    jobs: (data ?? []) as JobRow[],
+    totalCount: count ?? 0,
+    hasMore: offset + ((data ?? []).length as number) < (count ?? 0),
+  };
 }
 
 export async function upsertJob(job: Partial<JobRow> & { company_id: string; title: string; apply_url: string }) {

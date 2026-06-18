@@ -875,6 +875,7 @@ function extractGoldmanRoleId(value) {
 async function fetchGoldmanSachsCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const divisionFilter = safeText(providerConfig.division_filter, "Engineering Division");
   const apiQuery = `
     query GetRoles($searchQueryInput: RoleSearchQueryInput!) {
       roleSearch(searchQueryInput: $searchQueryInput) {
@@ -925,7 +926,18 @@ async function fetchGoldmanSachsCustomJobs(company) {
               sortOrder: "DESC",
             },
             experiences: ["PROFESSIONAL", "EARLY_CAREER"],
-            filters: [],
+            filters: [
+              {
+                filterCategoryType: "DIVISION",
+                filters: [
+                  {
+                    filter: divisionFilter,
+                    subFilters: [],
+                  },
+                ],
+              },
+            ],
+            searchTerm: "",
           },
         },
       }),
@@ -1699,12 +1711,19 @@ async function fetchMorganStanleyCustomJobs(company) {
   const parsedSearchUrl = new URL(baseSearchUrl);
   const domain = safeText(parsedSearchUrl.searchParams.get("domain"), "morganstanley.com");
   const hl = safeText(parsedSearchUrl.searchParams.get("hl"), "en");
+  const businessAreaFilter =
+    safeText(providerConfig.filter_businessarea, "")
+    || safeText(parsedSearchUrl.searchParams.get("filter_businessarea"), "")
+    || "technology";
   const pageStarts = [0, 10];
   const mergedJobs = [];
 
   for (const start of pageStarts) {
     const pageUrl = new URL(parsedSearchUrl.toString());
     pageUrl.searchParams.set("start", String(start));
+    if (businessAreaFilter) {
+      pageUrl.searchParams.set("filter_businessarea", businessAreaFilter);
+    }
     const response = await fetch(pageUrl.toString(), {
       headers: {
         "user-agent": SHARED_USER_AGENT,
@@ -2185,7 +2204,23 @@ async function fetchJpmorganChaseCustomJobs(company) {
   })();
   const siteNumber = inferJpmcSiteNumber(configuredCareerUrl, providerConfig);
   const limit = Math.max(1, Number(providerConfig.limit ?? 25));
-  const finder = `findReqs;siteNumber=${siteNumber},facetsList=LOCATIONS;WORK_LOCATIONS;WORKPLACE_TYPES;TITLES;CATEGORIES;ORGANIZATIONS;POSTING_DATES;FLEX_FIELDS,limit=${limit},sortBy=POSTING_DATES_DESC`;
+  const selectedCategoriesFacet =
+    safeText(providerConfig.selectedCategoriesFacet, "")
+    || safeText(providerConfig.selected_categories_facet, "")
+    || "300000086152753;300000086251864;300000086249543;300000086249821";
+  const lastSelectedFacet =
+    safeText(providerConfig.lastSelectedFacet, "")
+    || safeText(providerConfig.last_selected_facet, "")
+    || "CATEGORIES";
+  const finderParts = [
+    `siteNumber=${siteNumber}`,
+    "facetsList=LOCATIONS;WORK_LOCATIONS;WORKPLACE_TYPES;TITLES;CATEGORIES;ORGANIZATIONS;POSTING_DATES;FLEX_FIELDS",
+    `limit=${limit}`,
+    "sortBy=POSTING_DATES_DESC",
+  ];
+  if (lastSelectedFacet) finderParts.push(`lastSelectedFacet=${lastSelectedFacet}`);
+  if (selectedCategoriesFacet) finderParts.push(`selectedCategoriesFacet=${selectedCategoriesFacet}`);
+  const finder = `findReqs;${finderParts.join(",")}`;
   const listUrl = new URL("/hcmRestApi/resources/latest/recruitingCEJobRequisitions", origin);
   listUrl.searchParams.set("onlyData", "true");
   listUrl.searchParams.set(
