@@ -24,8 +24,8 @@ MVP scaffold for tracking dream companies, ingesting jobs, and generating AI-pow
 
 This project uses Trigger.dev for cloud schedulers:
 
-- `scheduled-ingestion` runs every 5 minutes.
-- `scheduled-notification-dispatch` runs every 5 minutes.
+- `scheduled-ingestion` runs every 30 minutes.
+- `scheduled-notification-dispatch` runs every 30 minutes.
 - `process-resume-task`, `parse-resume-task`, `generate-resume-embedding-task`
 - `parse-job-task`, `generate-job-embedding-task`
 

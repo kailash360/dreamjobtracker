@@ -3,6 +3,7 @@ import { listCompanies } from "@/lib/db/repositories/company-repo";
 import { listJobs } from "@/lib/db/repositories/job-repo";
 import { formatDateTime12Hour } from "@/lib/date-time-format";
 import { Building2, CalendarClock, MapPin } from "lucide-react";
+import { formatDisplayCompanyName } from "@/lib/company-display";
 
 export default async function JobsPage() {
   const jobs = await listJobs({ limit: 12 });
@@ -56,7 +57,11 @@ export default async function JobsPage() {
                   <div className="jobs-result-details">
                     <p className="muted jobs-result-meta jobs-result-meta-row">
                       <Building2 size={12} style={{ marginRight: 4 }} />
-                      {companyById.get(job.company_id) ?? "Unknown Company"}
+                      {formatDisplayCompanyName(
+                        companyById.get(job.company_id) ?? "Unknown Company",
+                        job.raw_json ?? null,
+                        job.source_provider ?? null,
+                      )}
                     </p>
                     <p className="muted jobs-result-meta jobs-result-meta-row">
                       <MapPin size={12} style={{ marginRight: 4 }} />

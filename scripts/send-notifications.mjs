@@ -136,6 +136,22 @@ function escapeHtml(input) {
     .replace(/'/g, "&#39;");
 }
 
+function asObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+
+function formatCompanyDisplayName(companyName, jobRawJson, sourceProvider) {
+  const fallback = String(companyName ?? "Tracked Company").trim() || "Tracked Company";
+  if (String(sourceProvider ?? "").toLowerCase() !== "custom") return fallback;
+  const raw = asObject(jobRawJson);
+  if (!raw) return fallback;
+  const ycCompany = typeof raw.yc_company_name === "string" ? raw.yc_company_name.trim() : "";
+  const ycSeason = typeof raw.yc_season === "string" ? raw.yc_season.trim() : "";
+  if (!ycCompany) return fallback;
+  if (ycSeason) return `${ycCompany} - Y Combinator (${ycSeason})`;
+  return `${ycCompany} - Y Combinator`;
+}
+
 function buildMatchEmailHtml(input) {
   const { companyName, roleTitle, locationLabel, matchScore, postedAtLabel, breakdownRows, explanation, applyUrl, analysisUrl } =
     input;
@@ -286,7 +302,7 @@ export async function runNotificationDispatch() {
         .maybeSingle();
       const { data: job } = await supabase
         .from("jobs")
-        .select("title,apply_url,company_id,posted_at,location")
+        .select("title,apply_url,company_id,posted_at,location,raw_json,source_provider")
         .eq("id", notification.job_id)
         .maybeSingle();
       const { data: match } = await supabase
@@ -321,7 +337,7 @@ export async function runNotificationDispatch() {
         .select("name")
         .eq("id", job.company_id)
         .maybeSingle();
-      const companyName = company?.name ?? "Tracked Company";
+      const companyName = formatCompanyDisplayName(company?.name ?? "Tracked Company", job?.raw_json ?? null, job?.source_provider ?? null);
       const locationLabel = job?.location?.trim() ? job.location.trim() : "Not specified";
       const openingPostedTimestamp = formatRecipientLocalTimestamp(
         job?.posted_at ?? notification.created_at ?? new Date().toISOString(),

@@ -9,6 +9,7 @@ const SUPPORTED_PROVIDERS = new Set(["greenhouse", "lever", "ashby", "workday", 
 const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
 const CUSTOM_PROVIDER_MIN_DELAY_MS = 10_000;
 const CUSTOM_NEW_JOB_WINDOW_MS = 90 * 60 * 1000;
+const TECH_ONLY_DEFAULT = true;
 const SHARED_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 
@@ -53,6 +54,14 @@ function parsePositiveIntEnv(name, fallback) {
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
   return Math.floor(parsed);
+}
+
+function parseBooleanEnv(value, fallback) {
+  if (value == null) return fallback;
+  const normalized = String(value).trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(normalized)) return true;
+  if (["0", "false", "no", "off"].includes(normalized)) return false;
+  return fallback;
 }
 
 function safeText(value, fallback = "") {
@@ -164,6 +173,18 @@ function isJpmorganChaseCustomCompany(company) {
   return adapterKey.includes("jpmorganchase") || adapterKey.includes("jpmc") || adapterKey.includes("chase");
 }
 
+function isYCombinatorCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("ycombinator") || adapterKey === "yc";
+}
+
+function isMorganStanleyCustomCompany(company) {
+  if (getProviderType(company) !== "custom") return false;
+  const adapterKey = getCustomAdapterKey(company);
+  return adapterKey.includes("morganstanley") || adapterKey.includes("morgan");
+}
+
 function getCustomNewJobWindowMs() {
   return CUSTOM_NEW_JOB_WINDOW_MS;
 }
@@ -203,6 +224,76 @@ function stringifyError(error) {
     }
   }
   return "Unknown ingestion error";
+}
+
+function normalizeRoleText(input) {
+  return safeText(input, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s/+.-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const TECH_POSITIVE_PATTERNS = [
+  /\bsoftware\b/,
+  /\bengineer\b/,
+  /\bdeveloper\b/,
+  /\bfull\s*stack\b/,
+  /\bbackend\b/,
+  /\bfront\s*end\b/,
+  /\bfrontend\b/,
+  /\bmobile\b/,
+  /\bandroid\b/,
+  /\bios\b/,
+  /\bweb\b/,
+  /\bplatform\b/,
+  /\bdevops\b/,
+  /\bsre\b/,
+  /\bsite reliability\b/,
+  /\bsecurity\b/,
+  /\bqa\b/,
+  /\bsdet\b/,
+  /\btest automation\b/,
+  /\bdata engineer\b/,
+  /\bdata science\b/,
+  /\bdata scientist\b/,
+  /\bmachine learning\b/,
+  /\bml engineer\b/,
+  /\bai engineer\b/,
+  /\binfrastructure\b/,
+  /\bcloud\b/,
+];
+
+const NON_TECH_STRONG_NEGATIVE_PATTERNS = [
+  /\bsales\b/,
+  /\baccount executive\b/,
+  /\bbusiness development\b/,
+  /\bcustomer success\b/,
+  /\bcustomer support\b/,
+  /\brecruiter\b/,
+  /\btalent acquisition\b/,
+  /\bhuman resources\b/,
+  /\bhr\b/,
+  /\blegal\b/,
+  /\bfinance\b/,
+  /\baccounting\b/,
+  /\bmarketing\b/,
+  /\boperations\b/,
+];
+
+function isLikelyTechJob(job) {
+  const title = normalizeRoleText(job?.title);
+  const description = normalizeRoleText(job?.description);
+  const corpus = `${title} ${description}`.trim();
+  if (!corpus) return false;
+
+  const hasTechSignal = TECH_POSITIVE_PATTERNS.some((pattern) => pattern.test(corpus));
+  if (!hasTechSignal) return false;
+
+  const titleHasStrongNegative = NON_TECH_STRONG_NEGATIVE_PATTERNS.some((pattern) => pattern.test(title));
+  if (titleHasStrongNegative) return false;
+
+  return true;
 }
 
 async function runJobAiPipeline(jobId, description) {
@@ -1711,6 +1802,7 @@ async function fetchMorganStanleyCustomJobs(company) {
 async function fetchGoogleCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
+  const googleCareersBase = "https://www.google.com/about/careers/applications/";
   const response = await fetch(careerUrl, {
     headers: {
       "user-agent": SHARED_USER_AGENT,
@@ -1729,7 +1821,8 @@ async function fetchGoogleCustomJobs(company) {
   ];
 
   for (const [, href, externalId, ariaTitle] of matches) {
-    const applyUrl = absoluteUrlOrFallback(href, careerUrl);
+    const normalizedHref = safeText(href, "").replace(/^\/+/, "");
+    const applyUrl = absoluteUrlOrFallback(normalizedHref, googleCareersBase);
     jobs.push({
       externalJobId: safeText(externalId, ""),
       title: safeText(ariaTitle, "Untitled role"),
@@ -2227,6 +2320,254 @@ async function fetchJpmorganChaseCustomJobs(company) {
   return enriched;
 }
 
+function inferOracleSiteNumberFromFinder(finderValue, fallback = "CX_1001") {
+  const text = safeText(finderValue, "");
+  const match = /siteNumber=([^,;]+)/i.exec(text);
+  return safeText(match?.[1], fallback) || fallback;
+}
+
+async function fetchOracleCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const configuredCareerUrl = safeText(providerConfig.career_url, company.career_url);
+  const parsed = new URL(configuredCareerUrl);
+  const origin = `${parsed.protocol}//${parsed.host}`;
+  const finder = safeText(parsed.searchParams.get("finder"), "") || safeText(providerConfig.finder, "");
+  const siteNumber =
+    safeText(providerConfig.site_number, "")
+    || inferOracleSiteNumberFromFinder(finder, "CX_1001");
+
+  const listUrl = new URL("/hcmRestApi/resources/latest/recruitingCEJobRequisitions", origin);
+  listUrl.searchParams.set("onlyData", parsed.searchParams.get("onlyData") || "true");
+  listUrl.searchParams.set(
+    "expand",
+    parsed.searchParams.get("expand")
+      || "requisitionList.workLocation,requisitionList.otherWorkLocations,requisitionList.secondaryLocations,flexFieldsFacet.values,requisitionList.requisitionFlexFields",
+  );
+  if (finder) {
+    listUrl.searchParams.set("finder", finder);
+  } else {
+    const limit = Math.max(1, Number(providerConfig.limit ?? 25));
+    listUrl.searchParams.set(
+      "finder",
+      `findReqs;siteNumber=${siteNumber},facetsList=LOCATIONS;WORK_LOCATIONS;WORKPLACE_TYPES;TITLES;CATEGORIES;ORGANIZATIONS;POSTING_DATES;FLEX_FIELDS,limit=${limit},sortBy=POSTING_DATES_DESC`,
+    );
+  }
+
+  const oraCxUserId = safeText(providerConfig.ora_irc_cx_user_id, "") || safeText(providerConfig.cx_user_id, "");
+  const referer = safeText(providerConfig.referer, "") || "https://careers.oracle.com/";
+
+  const response = await fetch(listUrl.toString(), {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "*/*",
+      "accept-language": "en",
+      "content-type": "application/vnd.oracle.adf.resourceitem+json;charset=utf-8",
+      "ora-irc-language": "en",
+      ...(oraCxUserId ? { "ora-irc-cx-userid": oraCxUserId } : {}),
+      origin: referer.replace(/\/+$/, ""),
+      referer,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Oracle custom request failed (${response.status})`);
+  }
+
+  const payload = await response.json();
+  const requisitionListDirect = Array.isArray(payload?.requisitionList)
+    ? payload.requisitionList
+    : Array.isArray(payload?.data?.requisitionList)
+      ? payload.data.requisitionList
+      : [];
+  const itemsList = Array.isArray(payload?.items)
+    ? payload.items
+    : Array.isArray(payload?.data?.items)
+      ? payload.data.items
+      : [];
+  const requisitionListFromItems = itemsList.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    if (Array.isArray(entry?.requisitionList)) return entry.requisitionList;
+    if (entry?.requisitionList && typeof entry.requisitionList === "object") return [entry.requisitionList];
+    return [entry];
+  });
+  const requisitionList = requisitionListDirect.length > 0 ? requisitionListDirect : requisitionListFromItems;
+
+  const listing = requisitionList
+    .map((item) => {
+      const externalJobId =
+        toJpmcText(item?.Id)
+        || toJpmcText(item?.id)
+        || toJpmcText(item?.requisitionId)
+        || toJpmcText(item?.requisitionNumber)
+        || toJpmcText(item?.RequisitionNumber)
+        || toJpmcText(item?.jobId)
+        || toJpmcText(item?.JobId);
+      if (!externalJobId) return null;
+      const title = toJpmcText(item?.Title) || toJpmcText(item?.title) || "Untitled role";
+      const postedAt =
+        toIsoOrNull(item?.PostedDate)
+        || toIsoOrNull(item?.postedDate)
+        || toIsoOrNull(item?.ExternalPostedStartDate)
+        || toIsoOrNull(item?.externalPostedStartDate);
+      const applyUrl = `${origin}/hcmUI/CandidateExperience/en/sites/${encodeURIComponent(siteNumber)}/jobs/preview/${encodeURIComponent(externalJobId)}/?sortBy=POSTING_DATES_DESC`;
+      return {
+        externalJobId,
+        title,
+        location: toJpmcLocation(item),
+        description: "",
+        applyUrl,
+        postedAt,
+        rawJson: {
+          parser: "oracle-ce-list",
+          id: externalJobId,
+        },
+      };
+    })
+    .filter(Boolean);
+
+  const detailUrl = new URL("/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails", origin);
+  detailUrl.searchParams.set("expand", "all");
+  detailUrl.searchParams.set("onlyData", "true");
+
+  const enriched = await Promise.all(
+    listing.map(async (job) => {
+      try {
+        const finderValue = `ById;Id=\"${job.externalJobId}\",siteNumber=${siteNumber}`;
+        const url = new URL(detailUrl.toString());
+        url.searchParams.set("finder", finderValue);
+        const detailResponse = await fetch(url.toString(), {
+          headers: {
+            "user-agent": SHARED_USER_AGENT,
+            accept: "*/*",
+            "accept-language": "en",
+            "content-type": "application/vnd.oracle.adf.resourceitem+json;charset=utf-8",
+            "ora-irc-language": "en",
+            ...(oraCxUserId ? { "ora-irc-cx-userid": oraCxUserId } : {}),
+            origin: referer.replace(/\/+$/, ""),
+            referer,
+          },
+        });
+        if (!detailResponse.ok) return job;
+        const detailPayload = await detailResponse.json();
+        const detail = detailPayload?.items?.[0] ?? detailPayload;
+        if (!detail || typeof detail !== "object") return job;
+
+        const description =
+          safeText(detail?.Description, "")
+          || safeText(detail?.description, "")
+          || safeText(detail?.jobDescription, "")
+          || safeText(detail?.requisitionDescription, "")
+          || safeText(detail?.ExternalDescriptionStr, "");
+
+        const detailLocation = toJpmcLocation(detail) || job.location;
+        const detailPostedAt =
+          toIsoOrNull(detail?.PostedDate)
+          || toIsoOrNull(detail?.postedDate)
+          || toIsoOrNull(detail?.ExternalPostedStartDate)
+          || toIsoOrNull(detail?.externalPostedStartDate)
+          || job.postedAt;
+
+        return {
+          ...job,
+          title: safeText(detail?.Title, "") || safeText(detail?.title, "") || job.title,
+          location: detailLocation,
+          description: description || job.description,
+          postedAt: detailPostedAt,
+          rawJson: {
+            ...(job.rawJson ?? {}),
+            parser: "oracle-ce-detail",
+          },
+        };
+      } catch {
+        return job;
+      }
+    }),
+  );
+
+  return enriched;
+}
+
+function decodeHtmlEntities(input) {
+  return safeText(input, "")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#34;/g, "\"")
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+async function fetchYCombinatorCustomJobs(company) {
+  const providerConfig = getProviderConfig(company);
+  const careerUrl = safeText(providerConfig.career_url, company.career_url) || "https://www.ycombinator.com/jobs";
+  const limit = Math.max(1, Number(providerConfig.limit ?? 60));
+  const response = await fetch(careerUrl, {
+    headers: {
+      "user-agent": SHARED_USER_AGENT,
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "accept-language": "en-US,en;q=0.9",
+      referer: "https://www.google.com/",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`YCombinator custom request failed (${response.status})`);
+  }
+  const html = await response.text();
+  const base = "https://www.ycombinator.com";
+  const listing = [];
+  const seen = new Set();
+  for (const match of html.matchAll(/href="(\/companies\/[^"\s]+\/jobs\/([^"\s]+))"[^>]*>([\s\S]{0,220}?)<\/a>/gi)) {
+    const href = safeText(match[1], "");
+    const externalJobId = safeText(match[2], "");
+    if (!href || !externalJobId || seen.has(externalJobId)) continue;
+    // Skip non-job utility paths like /jobs/location.
+    if (!externalJobId.includes("-")) continue;
+    seen.add(externalJobId);
+    const title = decodeHtmlEntities(match[3]).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || "Untitled role";
+    listing.push({
+      externalJobId,
+      title,
+      location: null,
+      description: "",
+      applyUrl: absoluteUrlOrFallback(href, base),
+      postedAt: null,
+      rawJson: {
+        parser: "ycombinator-jobs-list",
+        href,
+      },
+    });
+    if (listing.length >= limit) break;
+  }
+
+  const enriched = await Promise.all(
+    listing.map(async (job) => {
+      try {
+        const detailHtml = await fetchDetailHtml(job.applyUrl);
+        if (!detailHtml.trim()) return job;
+        const decoded = decodeHtmlEntities(detailHtml);
+        const companyMatch =
+          /"company"\s*:\s*\{[\s\S]{0,700}?"name"\s*:\s*"([^"]+)"/i.exec(decoded)
+          || / at ([^|<]+?) \| Y Combinator/i.exec(decoded);
+        const seasonMatch = /"batch_name"\s*:\s*"([^"]+)"/i.exec(decoded) || /\b([WS]\d{2})\b/.exec(decoded);
+        const companyName = safeText(companyMatch?.[1], "");
+        const season = safeText(seasonMatch?.[1], "");
+        return {
+          ...job,
+          description: detailHtml,
+          rawJson: {
+            ...(job.rawJson ?? {}),
+            parser: "ycombinator-jobs-detail",
+            yc_company_name: companyName || null,
+            yc_season: season || null,
+          },
+        };
+      } catch {
+        return job;
+      }
+    }),
+  );
+  return enriched;
+}
+
 async function fetchGenericCustomJobs(company) {
   const providerConfig = getProviderConfig(company);
   const careerUrl = safeText(providerConfig.career_url, company.career_url);
@@ -2294,6 +2635,12 @@ function resolveCustomAdapter(company) {
   if (adapterKey.includes("jpmorganchase") || adapterKey.includes("jpmc") || adapterKey.includes("chase")) {
     return fetchJpmorganChaseCustomJobs;
   }
+  if (adapterKey.includes("oracle")) {
+    return fetchOracleCustomJobs;
+  }
+  if (adapterKey.includes("ycombinator") || adapterKey === "yc") {
+    return fetchYCombinatorCustomJobs;
+  }
   if (careerUrl.includes("metacareers.com")) {
     return fetchMetaCustomJobs;
   }
@@ -2314,6 +2661,12 @@ function resolveCustomAdapter(company) {
   }
   if (careerUrl.includes("fa.oraclecloud.com") && careerUrl.includes("/CandidateExperience/")) {
     return fetchJpmorganChaseCustomJobs;
+  }
+  if (careerUrl.includes("fa.oraclecloud.com") && careerUrl.includes("recruitingCEJobRequisitions")) {
+    return fetchOracleCustomJobs;
+  }
+  if (careerUrl.includes("ycombinator.com/jobs")) {
+    return fetchYCombinatorCustomJobs;
   }
   if (careerUrl.includes("ibm.com") || careerUrl.includes("careers.ibm.com")) {
     return fetchIBMCustomJobs;
@@ -2347,7 +2700,7 @@ async function scrapeJobs(company, providerType) {
   }
 }
 
-async function filterCustomJobsForIngestion(db, company, providerType, jobs) {
+async function filterCustomJobsForIngestion(db, company, providerType, jobs, hasExistingJobs = true) {
   const enriched = jobs.map((job) => {
     const externalJobId = stableExternalId(job);
     return {
@@ -2370,7 +2723,22 @@ async function filterCustomJobsForIngestion(db, company, providerType, jobs) {
   const cutoffMs = Date.now() - getCustomNewJobWindowMs(company);
 
   return enriched.filter((job) => {
+    // YC listing pages evolve quickly; allow refresh for existing IDs
+    // so company/season metadata can be enriched on already ingested rows.
+    if (isYCombinatorCustomCompany(company)) return true;
     if (existingSet.has(job.externalJobId)) return false;
+    // Initial backfill mode: if the company has no jobs yet,
+    // ingest all deduped listings to avoid missing entire catalogs.
+    if (!hasExistingJobs) return true;
+    // Morgan Stanley's feed often exposes coarse day-level posted timestamps.
+    // In that case, strict recency windows can incorrectly drop truly new postings.
+    if (isMorganStanleyCustomCompany(company)) return true;
+    // J.P. Morgan Oracle feed can also expose coarse posted dates for newly surfaced jobs.
+    // Prefer external_job_id dedupe over strict recency to avoid false drops.
+    if (isJpmorganChaseCustomCompany(company)) return true;
+    // Amazon and Google feeds can include relative/low-fidelity timestamps for fresh listings.
+    // Keep dedupe as source of truth and avoid recency false negatives.
+    if (isAmazonCustomCompany(company) || isGoogleCustomCompany(company)) return true;
     if (!job.postedAtIso) {
       return isNutanixCustomCompany(company);
     }
@@ -2388,6 +2756,7 @@ export async function runIngestionJob() {
   const maxCompanies = parsePositiveIntEnv("INGEST_MAX_COMPANIES", 100);
   const lookbackMinutes = parsePositiveIntEnv("INGEST_LOOKBACK_MINUTES", 60);
   const aiBatchSize = parsePositiveIntEnv("INGEST_AI_BATCH_SIZE", 10);
+  const techOnlyIngestion = parseBooleanEnv(process.env.INGEST_TECH_ONLY, TECH_ONLY_DEFAULT);
   const lookbackStartMs = Date.now() - lookbackMinutes * 60 * 1000;
   const smtpHost = process.env.SMTP_HOST ?? null;
   const smtpPort = Number(process.env.SMTP_PORT ?? "587");
@@ -2469,6 +2838,7 @@ export async function runIngestionJob() {
   console.log(`Found ${activeCompanies.length} active companies`);
   console.log(`Due for ingestion now: ${dueCompanies.length} (skipped_not_due=${notDueCount})`);
   console.log(`Filtering jobs posted in last ${lookbackMinutes} minutes`);
+  console.log(`Tech-only ingestion mode: ${techOnlyIngestion ? "ON" : "OFF"}`);
 
   for (const company of dueCompanies) {
     const providerType = getProviderType(company);
@@ -2500,10 +2870,21 @@ export async function runIngestionJob() {
 
     try {
       const jobs = await scrapeJobs(company, providerType);
+      const { count: existingJobsCount, error: existingCountError } = await db
+        .from("jobs")
+        .select("*", { count: "exact", head: true })
+        .eq("company_id", company.id);
+      if (existingCountError) throw existingCountError;
+      const hasExistingJobs = (existingJobsCount ?? 0) > 0;
       let recentJobs =
         providerType === "custom"
-          ? await filterCustomJobsForIngestion(db, company, providerType, jobs)
-          : jobs.filter((job) => isWithinLookback(job.postedAt, lookbackStartMs));
+          ? await filterCustomJobsForIngestion(db, company, providerType, jobs, hasExistingJobs)
+          : hasExistingJobs
+            ? jobs.filter((job) => isWithinLookback(job.postedAt, lookbackStartMs))
+            : jobs;
+      if (techOnlyIngestion) {
+        recentJobs = recentJobs.filter(isLikelyTechJob);
+      }
       if (
         providerType === "custom" &&
         (

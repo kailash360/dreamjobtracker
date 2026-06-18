@@ -1,5 +1,6 @@
 import type { JobMatchRow, JobRow, NotificationRow, SavedJobRow } from "@/types/db";
 import { getDbClient } from "@/lib/db/client";
+import { formatDisplayCompanyName } from "@/lib/company-display";
 
 const mockJobs: JobRow[] = [];
 const mockMatches: JobMatchRow[] = [];
@@ -208,7 +209,7 @@ export async function listNotificationsDetailed(userId: string, limit = 20): Pro
 
   const { data, error } = await db
     .from("notifications")
-    .select("id,user_id,job_id,status,sent_at,dedup_key,error_message,provider_message_id,created_at,jobs(title,company_id)")
+    .select("id,user_id,job_id,status,sent_at,dedup_key,error_message,provider_message_id,created_at,jobs(title,company_id,raw_json,source_provider)")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -219,6 +220,8 @@ export async function listNotificationsDetailed(userId: string, limit = 20): Pro
       jobs?: {
         title?: string | null;
         company_id?: string | null;
+        raw_json?: JobRow["raw_json"];
+        source_provider?: string | null;
       } | null;
     }
   >;
@@ -268,7 +271,14 @@ export async function listNotificationsDetailed(userId: string, limit = 20): Pro
     provider_message_id: row.provider_message_id,
     created_at: row.created_at,
     job_title: row.jobs?.title ?? null,
-    company_name: row.jobs?.company_id ? companyNameById.get(row.jobs.company_id) ?? null : null,
+    company_name:
+      row.jobs?.company_id
+        ? formatDisplayCompanyName(
+            companyNameById.get(row.jobs.company_id) ?? null,
+            row.jobs.raw_json ?? null,
+            row.jobs.source_provider ?? null,
+          )
+        : null,
     match_score: matchScoreByJobId.get(row.job_id) ?? null,
   }));
 }

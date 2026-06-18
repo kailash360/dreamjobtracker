@@ -206,7 +206,7 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
                     ?
                   </button>
                   <span className="tooltip-content">
-                    Maps this company to a custom scraper/parser adapter. Example values: ibm, uber, google, microsoft.
+                    Maps this company to a custom scraper/parser adapter. Example values: deshaw, ibm, uber, google.
                     Required when ATS Provider is Custom Career Site.
                   </span>
                 </span>
@@ -218,7 +218,7 @@ export function CompanyManager({ initialCompanies }: CompanyManagerProps) {
                 onChange={(event) =>
                   setEditing((previous) => (previous ? { ...previous, adapterKey: event.target.value } : previous))
                 }
-                placeholder="e.g. ibm, uber, google, microsoft"
+                placeholder="e.g. deshaw, ibm, uber, google"
               />
               <label htmlFor="edit-company-url">Career URL</label>
               <input

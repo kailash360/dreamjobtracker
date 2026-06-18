@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { ProfileRow } from "@/types/db";
 import { MultiSelectDropdown } from "@/components/form/multi-select-dropdown";
 import { classifyRoleTitle, toRoleFamilyLabel } from "@/lib/roles/RoleClassifier";
+import { withDomainSupportHint } from "@/lib/roles/role-family-ui";
 
 type Option = {
   key: string;
@@ -73,6 +74,7 @@ export function ProfileDetailsEditor({ initialProfile, optionSets, compact = fal
     optionSets.roleFamilies && optionSets.roleFamilies.length > 0
       ? optionSets.roleFamilies
       : [{ key: classifyRoleTitle(draft.currentRole).roleFamily, label: toRoleFamilyLabel(classifyRoleTitle(draft.currentRole).roleFamily) }];
+  const roleFamilyOptionsWithHint = withDomainSupportHint(roleFamilyOptions);
 
   const skillsLabel = useMemo(() => profile?.skills?.join(", ") || "No skills added yet.", [profile?.skills]);
   const locationsLabel = useMemo(
@@ -230,7 +232,7 @@ export function ProfileDetailsEditor({ initialProfile, optionSets, compact = fal
                       value={draft.currentRoleFamily}
                       onChange={(event) => setDraft((previous) => ({ ...previous, currentRoleFamily: event.target.value }))}
                     >
-                      {roleFamilyOptions.map((family) => (
+                      {roleFamilyOptionsWithHint.map((family) => (
                         <option key={family.key} value={family.key}>
                           {family.label}
                         </option>
@@ -280,7 +282,7 @@ export function ProfileDetailsEditor({ initialProfile, optionSets, compact = fal
                     <label className="profile-edit-label">Preferred Role Families</label>
                     <MultiSelectDropdown
                       placeholder="Select preferred role families"
-                      options={roleFamilyOptions}
+                      options={roleFamilyOptionsWithHint}
                       selectedValues={draft.preferredRoleFamilies}
                       onChange={(values) => setDraft((previous) => ({ ...previous, preferredRoleFamilies: values }))}
                     />

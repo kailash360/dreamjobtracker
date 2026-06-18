@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { Building2 } from "lucide-react";
 import { getMatchScoreMeta } from "@/lib/matching/match-score-meta";
+import { formatDisplayCompanyName } from "@/lib/company-display";
+import type { Json } from "@/types/db";
 
 type MatchLike = {
   id: string;
@@ -21,6 +23,8 @@ type MatchLike = {
     posted_at?: string | null;
     description?: string | null;
     company_id?: string | null;
+    raw_json?: Json | null;
+    source_provider?: string | null;
   } | null;
 };
 
@@ -85,7 +89,12 @@ export function TopMatchesGrid({ matches, companyNameById }: TopMatchesGridProps
           ) : (
             topMatches.map((match) => {
               const companyId = match.jobs?.company_id ?? null;
-              const companyName = companyId ? (companyNameById[companyId] ?? "Tracked company") : "Tracked company";
+              const baseCompanyName = companyId ? (companyNameById[companyId] ?? "Tracked company") : "Tracked company";
+              const companyName = formatDisplayCompanyName(
+                baseCompanyName,
+                match.jobs?.raw_json ?? null,
+                match.jobs?.source_provider ?? null,
+              );
               const score = Number(match.score ?? 0);
               const { tone, label } = getMatchScoreMeta(score);
               return (
@@ -145,7 +154,11 @@ export function TopMatchesGrid({ matches, companyNameById }: TopMatchesGridProps
               <article className="card text-[14px]">
                 <p className="muted" style={{ margin: 0 }}>Company</p>
                 <p style={{ margin: "0", fontWeight: 600 }}>
-                  {selected.jobs?.company_id ? (companyNameById[selected.jobs.company_id] ?? "Tracked company") : "Tracked company"}
+                  {formatDisplayCompanyName(
+                    selected.jobs?.company_id ? (companyNameById[selected.jobs.company_id] ?? "Tracked company") : "Tracked company",
+                    selected.jobs?.raw_json ?? null,
+                    selected.jobs?.source_provider ?? null,
+                  )}
                 </p>
               </article>
               <article className="card">

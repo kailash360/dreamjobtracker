@@ -3,7 +3,7 @@ import { runIngestionJob } from "../scripts/ingest-jobs.mjs";
 
 export const scheduledIngestion = schedules.task({
   id: "scheduled-ingestion",
-  cron: "*/5 * * * *",
+  cron: "*/30 * * * *",
   run: async (payload) => {
     logger.info("Starting scheduled ingestion", {
       timestamp: payload.timestamp.toISOString(),

@@ -3,7 +3,7 @@ import { runNotificationDispatch } from "../scripts/send-notifications.mjs";
 
 export const scheduledNotificationDispatch = schedules.task({
   id: "scheduled-notification-dispatch",
-  cron: "*/5 * * * *",
+  cron: "*/30 * * * *",
   run: async (payload) => {
     logger.info("Starting scheduled notification dispatch", {
       timestamp: payload.timestamp.toISOString(),

@@ -5,6 +5,7 @@ import { getProfileOptionSets } from "@/lib/db/repositories/options-repo";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { MultiSelectDropdown } from "@/components/form/multi-select-dropdown";
 import { classifyRoleTitle, toRoleFamilyLabel } from "@/lib/roles/RoleClassifier";
+import { withDomainSupportHint } from "@/lib/roles/role-family-ui";
 
 export default async function CompleteProfilePage() {
   const { user, profile } = await getAuthContext();
@@ -17,6 +18,7 @@ export default async function CompleteProfilePage() {
   const roleFamilyOptions = optionSets.roleFamilies?.length
     ? optionSets.roleFamilies
     : [{ key: inferredRoleFamily, label: toRoleFamilyLabel(inferredRoleFamily) }];
+  const roleFamilyOptionsWithHint = withDomainSupportHint(roleFamilyOptions);
   if (!user) {
     redirect("/login?next=/complete-profile");
   }
@@ -79,7 +81,7 @@ export default async function CompleteProfilePage() {
             name="currentRoleFamily"
             defaultValue={currentRoleFamily}
           >
-            {roleFamilyOptions.map((family) => (
+            {roleFamilyOptionsWithHint.map((family) => (
               <option key={family.key} value={family.key}>
                 {family.label}
               </option>
@@ -89,7 +91,7 @@ export default async function CompleteProfilePage() {
           <MultiSelectDropdown
             name="preferredRoleFamilies"
             placeholder="Select preferred role families"
-            options={roleFamilyOptions}
+            options={roleFamilyOptionsWithHint}
             defaultValues={preferredRoleFamilies}
           />
           <label htmlFor="preferredRoles">Preferred Roles</label>
