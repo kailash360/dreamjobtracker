@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { OtpInput } from "@/components/auth/otp-input";
 
 type EmailOtpFormProps = {
   next: string;
@@ -56,7 +57,7 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
       }
 
       setOtpSent(true);
-      setMessage("OTP sent. Enter the 8-digit code below.");
+      setMessage("OTP sent to your email.");
     } finally {
       setLoading(false);
     }
@@ -86,10 +87,17 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
     }
   }
 
+  function goBackToEmailEntry() {
+    setOtpSent(false);
+    setOtp("");
+    setMessage(null);
+    setError(null);
+  }
+
   return (
     <div style={{ marginTop: 12 }}>
       <input
-        className="input"
+        className="input login-auth-input"
         type="email"
         name="email"
         placeholder="you@example.com"
@@ -97,37 +105,41 @@ export function EmailOtpForm({ next, initialEmail = "" }: EmailOtpFormProps) {
         onChange={(event) => setEmail(event.target.value)}
         disabled={otpSent || loading}
       />
-      <button
-        className="btn btn-secondary"
-        style={{ width: "100%", marginTop: 8 }}
-        type="button"
-        onClick={sendOtp}
-        disabled={otpSent || loading || !email.trim()}
-      >
-        {loading ? <span className="spinner" aria-hidden /> : null}
-        {loading ? "Sending..." : "Verify"}
-      </button>
+      {!otpSent ? (
+        <button
+          className="btn btn-track-untracked"
+          style={{ width: "100%", marginTop: 8 }}
+          type="button"
+          onClick={sendOtp}
+          disabled={loading || !email.trim()}
+        >
+          {loading ? <span className="spinner" aria-hidden /> : null}
+          {loading ? "Sending..." : "Verify"}
+        </button>
+      ) : null}
 
       {otpSent ? (
         <div style={{ marginTop: 12 }}>
-          <input
-            className="input"
-            type="text"
-            name="otp"
-            placeholder="Enter 8-digit OTP"
-            maxLength={8}
-            value={otp}
-            onChange={(event) => setOtp(event.target.value)}
-          />
+          <p className="muted m-0 text-center" style={{ marginBottom: 8 }}>Enter OTP sent on your registered email</p>
+          <OtpInput value={otp} onChange={setOtp} length={6} disabled={loading} />
+          <button
+            className="btn btn-track-untracked"
+            style={{ width: "100%", marginTop: 8 }}
+            type="button"
+            onClick={verifyOtp}
+            disabled={loading || otp.trim().length < 6}
+          >
+            {loading ? <span className="spinner" aria-hidden /> : null}
+            {loading ? "Verifying..." : "Submit"}
+          </button>
           <button
             className="btn btn-secondary"
             style={{ width: "100%", marginTop: 8 }}
             type="button"
-            onClick={verifyOtp}
-            disabled={loading || otp.trim().length < 8}
+            onClick={goBackToEmailEntry}
+            disabled={loading}
           >
-            {loading ? <span className="spinner" aria-hidden /> : null}
-            {loading ? "Verifying..." : "Submit"}
+            Back
           </button>
         </div>
       ) : null}

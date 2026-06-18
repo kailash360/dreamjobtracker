@@ -152,9 +152,6 @@ export default async function AdminPage() {
           <Link href="/admin/jobs">Open Jobs Debug</Link>
         </div>
       </section>
-      <p className="mt-3">
-        <span className="badge badge-dev">Under Development: user/company management tables, plan CRUD, and advanced charts</span>
-      </p>
     </>
   );
 }

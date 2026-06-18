@@ -17,6 +17,16 @@ function asStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 }
 
+function normalizeLocationLabel(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/\banywhere india\b/g, "anywhere in india")
+    .replace(/\bbangalore\b/g, "bengaluru")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export default async function ProfilePage() {
   const { profile, user } = await getAuthContext();
   const optionSets = await getProfileOptionSets();
@@ -28,10 +38,14 @@ export default async function ProfilePage() {
     typeof resumeJson?.years_of_experience === "number" ? resumeJson.years_of_experience : (profile?.years_of_experience ?? 0);
   const skillTags = (profile?.skills?.length ? profile.skills : parsedSkills).slice(0, 8);
   const allSkills = profile?.skills ?? [];
-  const allowedLocations = new Set(optionSets.locations.map((item) => item.label.toLowerCase()));
-  const preferredLocations = (profile?.preferred_locations ?? []).filter((location: string) =>
-    allowedLocations.has(location.toLowerCase()),
+  const locationLabelByNormalized = new Map(
+    optionSets.locations.map((item) => [normalizeLocationLabel(item.label), item.label] as const),
   );
+  const preferredLocations = (profile?.preferred_locations ?? [])
+    .map((location: unknown) =>
+      typeof location === "string" ? locationLabelByNormalized.get(normalizeLocationLabel(location)) : null,
+    )
+    .filter((location: string | null): location is string => Boolean(location));
   const hasResume = Boolean(profile?.resume_url);
   const hasSkills = (profile?.skills?.length ?? 0) > 0;
   const hasRole = Boolean(profile?.current_role);

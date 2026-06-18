@@ -35,9 +35,6 @@ export default async function SavedJobsPage() {
           </tbody>
         </table>
       </section>
-      <p style={{ marginTop: 12 }}>
-        <span className="badge badge-dev">Under Development: drag-and-drop status board</span>
-      </p>
     </>
   );
 }

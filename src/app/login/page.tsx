@@ -1,4 +1,4 @@
-import { signInAdminWithPassword, signInWithGoogle } from "@/actions/auth";
+import { signInAdminWithPassword } from "@/actions/auth";
 import Link from "next/link";
 import { EmailOtpForm } from "@/components/auth/email-otp-form";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -40,13 +40,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           </form>
         ) : (
           <>
-            <form action={signInWithGoogle} className="mt-16">
-              <input type="hidden" name="next" value={next} />
-              <SubmitButton className="btn btn-primary w-full" pendingLabel="Redirecting...">
-                Continue with Google
-              </SubmitButton>
-            </form>
-
+            <p className="muted mt-16">OAuth login is temporarily disabled. Please use email OTP to sign in.</p>
             <EmailOtpForm next={next} initialEmail={email} />
           </>
         )}

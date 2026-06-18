@@ -41,9 +41,6 @@ export default async function FeatureFlagsPage() {
           </table>
         </div>
       </section>
-      <p style={{ marginTop: 12 }}>
-        <span className="badge badge-dev">Under Development: inline toggle controls and rollout targeting</span>
-      </p>
     </>
   );
 }

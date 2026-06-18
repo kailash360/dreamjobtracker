@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Building2, BriefcaseBusiness, CalendarClock, MapPin, Sparkles } from "lucide-react";
 import type { NotificationListItem } from "@/lib/db/repositories/job-repo";
 import { getMatchScoreMeta } from "@/lib/matching/match-score-meta";
@@ -85,9 +85,11 @@ function getBreakdown(match?: MatchLike | null) {
 export function NotificationsTable({
   notifications,
   matches,
+  initialSelectedNotificationId,
 }: {
   notifications: NotificationListItem[];
   matches: MatchLike[];
+  initialSelectedNotificationId?: string;
 }) {
   const [selected, setSelected] = useState<NotificationListItem | null>(null);
 
@@ -106,6 +108,14 @@ export function NotificationsTable({
     toNumber(selected?.match_score) ??
     toNumber(selectedMatch?.match_score) ??
     toNumber(selectedMatch?.score);
+
+  useEffect(() => {
+    if (!initialSelectedNotificationId || selected) return;
+    const notification = notifications.find((item) => item.id === initialSelectedNotificationId) ?? null;
+    if (notification) {
+      setSelected(notification);
+    }
+  }, [initialSelectedNotificationId, notifications, selected]);
 
   return (
     <>

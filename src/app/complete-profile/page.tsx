@@ -18,18 +18,23 @@ export default async function CompleteProfilePage() {
         <p className="logo">DreamJobTracker</p>
         <h1 className="hero-title">Complete your profile</h1>
         <p className="muted">This helps us score jobs accurately for your goals.</p>
-        <form action={saveProfile} className="form-grid" style={{ marginTop: 12 }}>
+        <form action={saveProfile} className="form-grid complete-profile-form" style={{ marginTop: 12 }}>
           <label htmlFor="fullName">Full Name</label>
           <input
             id="fullName"
-            className="input"
+            className="input complete-profile-input"
             type="text"
             name="fullName"
             defaultValue={profile?.full_name ?? ""}
             placeholder="Enter your full name"
           />
           <label htmlFor="currentRole">Current Role</label>
-          <select id="currentRole" className="select" name="currentRole" defaultValue={profile?.current_role ?? ""}>
+          <select
+            id="currentRole"
+            className="select complete-profile-input complete-profile-native-select"
+            name="currentRole"
+            defaultValue={profile?.current_role ?? ""}
+          >
             <option value="">Select current role</option>
             {optionSets.roles.map((role) => (
               <option key={role.key} value={role.label}>
@@ -40,7 +45,7 @@ export default async function CompleteProfilePage() {
           <label htmlFor="yearsOfExperience">Years of Experience</label>
           <input
             id="yearsOfExperience"
-            className="input"
+            className="input complete-profile-input"
             type="number"
             name="yearsOfExperience"
             defaultValue={profile?.years_of_experience ?? 0}
@@ -49,12 +54,15 @@ export default async function CompleteProfilePage() {
           <label htmlFor="skills">Skills (comma-separated)</label>
           <input
             id="skills"
-            className="input"
+            className="input complete-profile-input"
             type="text"
             name="skills"
             defaultValue={(profile?.skills ?? []).join(", ")}
             placeholder="e.g. Java, Node.js, Kafka"
           />
+          <p className="muted m-0 text-[11px] leading-tight" style={{ marginTop: -4 }}>
+            Add as many relevant skills as possible for better matching results.
+          </p>
           <label htmlFor="preferredRoles">Preferred Roles</label>
           <MultiSelectDropdown
             name="preferredRoles"
@@ -76,7 +84,7 @@ export default async function CompleteProfilePage() {
             options={optionSets.locations}
             defaultValues={profile?.preferred_locations ?? []}
           />
-          <SubmitButton className="btn btn-primary" pendingLabel="Saving...">
+          <SubmitButton className="btn btn-track-untracked" pendingLabel="Saving...">
             Save and Continue
           </SubmitButton>
         </form>

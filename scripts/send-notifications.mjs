@@ -137,7 +137,8 @@ function escapeHtml(input) {
 }
 
 function buildMatchEmailHtml(input) {
-  const { companyName, roleTitle, locationLabel, matchScore, postedAtLabel, breakdownRows, explanation, applyUrl } = input;
+  const { companyName, roleTitle, locationLabel, matchScore, postedAtLabel, breakdownRows, explanation, applyUrl, analysisUrl } =
+    input;
   const rowsHtml = breakdownRows
     .map(
       (row) => `
@@ -218,6 +219,7 @@ function buildMatchEmailHtml(input) {
       </tr>
       <tr>
         <td class="email-section" style="padding:0 24px 24px;">
+          <a class="email-cta" href="${escapeHtml(analysisUrl)}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:11px 16px;border-radius:10px;font-weight:600;font-size:14px;margin-right:8px;">View Analysis</a>
           <a class="email-cta" href="${escapeHtml(applyUrl)}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;padding:11px 16px;border-radius:10px;font-weight:600;font-size:14px;">View Job & Apply</a>
         </td>
       </tr>
@@ -234,6 +236,7 @@ export async function runNotificationDispatch() {
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
   const smtpFrom = process.env.SMTP_FROM;
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
   if (!supabaseUrl || !serviceKey) {
     console.log("Skipping notification dispatch: Supabase env missing.");
@@ -327,6 +330,7 @@ export async function runNotificationDispatch() {
       const metricBreakdown = formatMetricBreakdown(match);
       const breakdownRows = getMetricBreakdownRows(match);
       const prettyMatchScore = matchScore != null ? `${Math.round(matchScore)}/100` : "N/A";
+      const analysisUrl = `${appUrl}/notifications?notificationId=${encodeURIComponent(notification.id)}`;
       const plainTextBody = `Role: ${job.title}
 Company: ${companyName}
 Location: ${locationLabel}
@@ -334,6 +338,7 @@ Match Score: ${prettyMatchScore}
 Opening Posted At: ${openingPostedTimestamp}
 ${metricBreakdown}
 Explanation: ${match?.explanation ?? "A new opportunity matched your profile."}
+View Analysis: ${analysisUrl}
 Apply: ${job.apply_url}`;
       const htmlBody = buildMatchEmailHtml({
         companyName,
@@ -343,6 +348,7 @@ Apply: ${job.apply_url}`;
         postedAtLabel: openingPostedTimestamp,
         breakdownRows,
         explanation: match?.explanation ?? "A new opportunity matched your profile.",
+        analysisUrl,
         applyUrl: job.apply_url,
       });
 

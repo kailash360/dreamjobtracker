@@ -56,7 +56,8 @@ export function MultiSelectDropdown({
         type="button"
         onClick={() => setIsOpen((value) => !value)}
       >
-        {selectedLabels.length > 0 ? selectedLabels.join(", ") : placeholder}
+        <span className="multi-select-trigger-label">{selectedLabels.length > 0 ? selectedLabels.join(", ") : placeholder}</span>
+        <span className="multi-select-caret" aria-hidden="true">▾</span>
       </button>
 
       {isOpen ? (

@@ -7,27 +7,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export async function signInWithGoogle(formData: FormData) {
   const nextPath = formData.get("next");
   const next = typeof nextPath === "string" && nextPath.length > 0 ? nextPath : "/dashboard";
-  const headerStore = await headers();
-  const origin = headerStore.get("origin") ?? "http://localhost:3000";
-  const callbackUrl = `${origin}/auth/callback?next=${encodeURIComponent(next)}`;
-
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo: callbackUrl,
-    },
-  });
-
-  if (error) {
-    redirect(`/login?error=${encodeURIComponent(error.message)}`);
-  }
-
-  if (!data.url) {
-    redirect("/login?error=Unable%20to%20start%20Google%20login");
-  }
-
-  redirect(data.url);
+  redirect(`/login?next=${encodeURIComponent(next)}&error=OAuth%20login%20is%20temporarily%20disabled`);
 }
 
 export async function signOut() {
